@@ -6,7 +6,7 @@ mod given_a_refusal_naming_where_the_hunk_matched {
     use super::*;
 
     #[test]
-    fn when_rendered_then_it_names_the_file_the_hunk_and_every_matched_line() {
+    fn when_rendered_then_it_names_the_hunk_and_every_matched_line() {
         let refusal = Refusal {
             hunk_line: 7,
             reason: Reason::Count {
@@ -17,9 +17,9 @@ mod given_a_refusal_naming_where_the_hunk_matched {
             },
         };
 
-        let message = super::refusal("src/lib.rs", &refusal);
+        let message = refusal.to_string();
 
-        assert!(message.starts_with("splice: src/lib.rs: hunk at script line 7: "));
+        assert!(message.starts_with("hunk at script line 7: "));
         assert!(message.contains("at lines 3, 9"));
     }
 
@@ -37,21 +37,20 @@ mod given_a_refusal_naming_where_the_hunk_matched {
             },
         };
 
-        assert!(super::refusal("f", &refusal).contains(", and more"));
+        assert!(refusal.to_string().contains(", and more"));
     }
 }
 
 mod given_a_near_miss_differing_in_whitespace {
     use super::*;
 
-    #[test]
-    fn when_rendered_then_a_tab_shows_as_an_escape_beside_the_spaces_the_hunk_held() {
+    fn refusal() -> Refusal {
         let near_miss = NearMiss::Differs {
             file_line: 2,
             expected: "    body();".to_owned(),
             found: Some("\tbody();".to_owned()),
         };
-        let refusal = Refusal {
+        Refusal {
             hunk_line: 2,
             reason: Reason::Count {
                 expected: Expectation::Once,
@@ -59,12 +58,23 @@ mod given_a_near_miss_differing_in_whitespace {
                 found_lines: Vec::new(),
                 near_miss: Some(near_miss),
             },
-        };
+        }
+    }
 
-        let message = super::refusal("f", &refusal);
+    #[test]
+    fn when_rendered_then_a_tab_shows_as_an_escape_beside_the_spaces_the_hunk_held() {
+        let message = refusal().to_string();
 
         assert!(message.contains("\"    body();\""));
         assert!(message.contains("\"\\tbody();\""));
+    }
+
+    #[test]
+    fn when_rendered_then_the_near_miss_stands_under_the_reason_and_no_newline_ends_it() {
+        let message = refusal().to_string();
+
+        assert!(message.contains("found 0\n  closest: "));
+        assert!(!message.ends_with('\n'));
     }
 }
 
@@ -78,7 +88,7 @@ mod given_a_refusal_whose_hunks_only_add_a_final_newline {
             reason: Reason::OnlyAddsFinalNewline,
         };
 
-        assert!(super::refusal("f", &refusal).contains("`@@ final newline`"));
+        assert!(refusal.to_string().contains("`@@ final newline`"));
     }
 }
 
@@ -97,7 +107,7 @@ mod given_a_near_miss_at_a_line_ending_in_a_carriage_return {
             },
         };
 
-        assert!(super::refusal("f", &refusal).contains("`@@ inline`"));
+        assert!(refusal.to_string().contains("`@@ inline`"));
     }
 }
 
@@ -111,19 +121,7 @@ mod given_a_script_error {
             fault: Fault::UnexpectedLine,
         };
 
-        assert!(script_error(&error).starts_with("splice: script line 12: "));
-    }
-}
-
-mod given_a_denied_command {
-    use super::*;
-
-    #[test]
-    fn when_rendered_then_it_carries_a_runnable_splice_example() {
-        let message = guard_denial(Offense::SedInPlace);
-
-        assert!(message.contains("splice <<'EOF'"));
-        assert!(message.contains("`sed -i`"));
+        assert!(error.to_string().starts_with("script line 12: "));
     }
 }
 
@@ -137,7 +135,7 @@ mod given_a_fault_an_agent_fixes_by_moving_its_added_lines {
             fault: Fault::OnlyContextLines,
         };
 
-        let message = script_error(&error);
+        let message = error.to_string();
 
         assert!(message.contains("script line 4"));
         assert!(message.contains("`+` lines directly under"));
@@ -150,7 +148,7 @@ mod given_a_fault_an_agent_fixes_by_moving_its_added_lines {
             fault: Fault::ElisionWithoutLineAbove,
         };
 
-        let message = script_error(&error);
+        let message = error.to_string();
 
         assert!(message.contains("never under a `+` line"));
     }
@@ -171,44 +169,9 @@ mod given_a_near_miss_found_inside_a_line {
             },
         };
 
-        let message = super::refusal("f", &refusal);
+        let message = refusal.to_string();
 
         assert!(message.contains("file line 7"));
         assert!(message.contains("`@@ inline`"));
-    }
-}
-
-mod given_a_script_that_landed {
-    use super::*;
-
-    fn landed_of(hunk_count: usize, file_count: usize) -> Landed {
-        Landed {
-            hunk_count: NonZeroUsize::new(hunk_count).unwrap(),
-            file_count: NonZeroUsize::new(file_count).unwrap(),
-        }
-    }
-
-    #[test]
-    fn when_rendered_then_it_is_one_line_under_the_splice_prefix() {
-        let message = landed(&landed_of(3, 2));
-
-        assert!(message.starts_with("splice: "));
-        assert_eq!(message.lines().count(), 1);
-        assert!(message.ends_with('\n'));
-    }
-
-    #[test]
-    fn when_rendered_then_it_counts_the_hunks_and_the_files_in_the_right_number() {
-        let cases = [
-            (1, 1, "1 hunk written", "to 1 file\n"),
-            (3, 1, "3 hunks written", "to 1 file\n"),
-            (1, 2, "1 hunk written", "to 2 files\n"),
-        ];
-        for (hunk_count, file_count, hunks, files) in cases {
-            let message = landed(&landed_of(hunk_count, file_count));
-
-            assert!(message.contains(hunks), "{message:?} lacks {hunks:?}");
-            assert!(message.contains(files), "{message:?} lacks {files:?}");
-        }
     }
 }

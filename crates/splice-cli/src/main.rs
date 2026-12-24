@@ -10,11 +10,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-use splice::cli::{self, Command, Options};
-use splice::guard::{self, HookInput, Verdict};
+use splice::diff;
 use splice::plan::{self, Reason, Refusal};
 use splice::script::{self, Script};
-use splice::{diff, exit_code, report};
+use splice_cli::cli::{self, Command, Options};
+use splice_cli::guard::{self, HookInput, Verdict};
+use splice_cli::{exit_code, report};
 
 const SCRIPT_BYTES_MAX: u64 = 16_777_216;
 const FILE_BYTES_MAX: u64 = 67_108_864;

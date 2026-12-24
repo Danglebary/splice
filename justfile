@@ -57,7 +57,7 @@ bench *ARGS:
 # maps a 1,028 KiB ring buffer per CPU, which can fail with `mmap failed` on a host of
 # many CPUs until `kernel.perf_event_mlock_kb` is at least 1028.
 profile BENCH FILTER:
-    {{in_shell}} env "GLIBC_TUNABLES={{malloc_tunables}}" cargo bench --profile profiling --bench "$1" --config "target.'cfg(target_os = \"linux\")'.rustflags = ['-C', 'link-arg=-Wl,--build-id']" --config "target.'cfg(all())'.runner = ['tally', 'record', '--output', 'target/profiling/$1.json', '--']" -- --profile-time {{profile_seconds}} "$2"
+    {{in_shell}} env "GLIBC_TUNABLES={{malloc_tunables}}" cargo bench --profile profiling --bench "$1" --config "target.'cfg(target_os = \"linux\")'.rustflags = ['-C', 'link-arg=-Wl,--build-id']" --config "target.'cfg(all())'.runner = ['tally', 'record', '--output', '{{justfile_directory()}}/target/profiling/$1.json', '--']" -- --profile-time {{profile_seconds}} "$2"
 
 # Opens a bench's last recording in the profiler's browser view, served from this machine.
 profile-view BENCH:
@@ -65,4 +65,4 @@ profile-view BENCH:
 
 # Installs the binary onto the machine's path with cargo, from this checkout.
 install:
-    cargo install --locked --path .
+    cargo install --locked --path crates/splice-cli

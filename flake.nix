@@ -54,9 +54,8 @@
             tally.packages.${system}.default
           ];
         };
-      # The binary, built by the pinned toolchain from the manifest, its lock, the crate's
-      # sources, and the benches, whose files cargo reads to parse a manifest declaring
-      # them. The tests are the gate's, so the build runs none.
+      # The binary, built by the pinned toolchain from the workspace's manifest, its lock,
+      # and the packages under `crates`. The tests are the gate's, so the build runs none.
       packageFor =
         system:
         let
@@ -71,14 +70,13 @@
         in
         rustPlatform.buildRustPackage {
           pname = "splice";
-          version = manifest.package.version;
+          version = manifest.workspace.package.version;
           src = fileset.toSource {
             root = ./.;
             fileset = fileset.unions [
               ./Cargo.toml
               ./Cargo.lock
-              ./benches
-              ./src
+              ./crates
             ];
           };
           cargoLock.lockFile = ./Cargo.lock;
