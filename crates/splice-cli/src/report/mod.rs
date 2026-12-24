@@ -4,7 +4,8 @@ use std::num::NonZeroUsize;
 use splice::plan::PlanError;
 use splice::script::ScriptError;
 use splice_files::{
-    FileFailure, NotWritten, ReadFailure, Reason, Refusal, RestoreFailure, WriteFailure,
+    FileFailure, NotWritten, ReadBackFault, ReadFailure, Reason, Refusal, RestoreFailure,
+    StaleFile, WriteFailure,
 };
 
 use crate::cli::UsageFault;
@@ -74,7 +75,8 @@ at all is dropped at a hunk's edges and is a blank context line inside it.
 
 Exit status:
   0  every file written
-  1  refused: a hunk did not match as declared, and nothing was written
+  1  refused: a hunk did not match as declared, a path is no file splice edits, or a
+     file changed while splice ran, and nothing was written
   2  the script or the arguments are malformed, and nothing was written
   3  reading or writing a file failed; stderr names any file left changed
   Under try: the command's own status; with --expect-fail, 0 when the command failed
@@ -131,16 +133,49 @@ fn file_refusal(refusal: &Refusal) -> String {
         Reason::SameFileAs { .. } => {
             format!("splice: {refusal}; give each file one section\n")
         }
-        Reason::NotText | Reason::TooLarge { .. } => line(refusal),
+        Reason::NotText
+        | Reason::NotRegular
+        | Reason::DanglingLink
+        | Reason::TooLarge { .. }
+        | Reason::PastSnapshotLimit { .. }
+        | Reason::NestedWith { .. }
+        | Reason::OutsideRoot => line(refusal),
     }
 }
 
 #[must_use]
 pub fn write_failure(failure: &WriteFailure) -> String {
     match failure {
+        WriteFailure::Stale {
+            files,
+            temporaries,
+            directories,
+        } => {
+            let named: String = files.iter().map(stale_file).collect();
+            let temporaries = lines(temporaries);
+            let directories = lines(directories);
+            format!("{named}{temporaries}{NOTHING_WRITTEN}{directories}")
+        }
         WriteFailure::NotWritten(undone) => not_written(undone),
-        WriteFailure::NotVerified { fault, .. } => line(fault),
+        WriteFailure::NotVerified { written, fault } => {
+            let fault = read_back_fault(fault);
+            let changed: String = written.paths().map(left_changed).collect();
+            format!("{fault}{changed}")
+        }
     }
+}
+
+fn left_changed(path: &str) -> String {
+    format!("splice: {path}: the file stays as written\n")
+}
+
+#[must_use]
+pub fn read_back_fault(fault: &ReadBackFault) -> String {
+    line(fault)
+}
+
+fn stale_file(file: &StaleFile) -> String {
+    format!("splice: {file}; run the script again\n")
 }
 
 fn not_written(undone: &NotWritten) -> String {
@@ -187,6 +222,11 @@ pub fn usage_fault(fault: &UsageFault) -> String {
 #[must_use]
 pub fn script_unreadable(detail: &str) -> String {
     format!("splice: could not read the script: {detail}\n")
+}
+
+#[must_use]
+pub fn working_directory_unreadable(error: &std::io::Error) -> String {
+    format!("splice: could not read the working directory: {error}\n{NOTHING_WRITTEN}")
 }
 
 #[must_use]

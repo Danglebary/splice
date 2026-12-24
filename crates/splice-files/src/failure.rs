@@ -18,17 +18,40 @@ pub struct Refusal {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Reason {
     NotText,
+    NotRegular,
+    DanglingLink,
     TooLarge { bytes: u64 },
+    PastSnapshotLimit { bytes: u64 },
     SameFileAs { path: String },
+    NestedWith { path: String },
+    OutsideRoot,
 }
 
 #[derive(Debug)]
 pub enum WriteFailure {
+    Stale {
+        files: Vec<StaleFile>,
+        temporaries: Vec<FileFailure>,
+        directories: Vec<FileFailure>,
+    },
     NotWritten(NotWritten),
     NotVerified {
         written: Written,
         fault: ReadBackFault,
     },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct StaleFile {
+    pub path: String,
+    pub reason: StaleReason,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StaleReason {
+    TextChanged,
+    PermissionsChanged,
+    LocationMoved,
 }
 
 #[derive(Debug)]

@@ -131,7 +131,7 @@ The command is run as given, not through a shell, so a pipe cannot change whose 
 
 ## When a script is refused
 
-Exit 1 means a hunk did not match as declared and nothing was written; exit 2 means the script itself is malformed. stderr names the file, the hunk's script line, the matches found and their lines, and the closest the file came: the first line that differs, with both shown quoted so a tab or a trailing space is visible. Rewrite the hunk from the file's own text and run the whole script again.
+Exit 1 means nothing was written, because a hunk did not match as declared, a path is no file splice edits, or a file changed while splice ran; exit 2 means the script itself is malformed. stderr names the file, the hunk's script line, the matches found and their lines, and the closest the file came: the first line that differs, with both shown quoted so a tab or a trailing space is visible. Rewrite the hunk from the file's own text and run the whole script again. Exit 1 also covers a file another process changed while splice ran, which stderr names; run the script again as it is.
 
 `--diff` prints the diff of what was written; `--dry-run` prints it and writes nothing. `splice --help` prints the full grammar.
 

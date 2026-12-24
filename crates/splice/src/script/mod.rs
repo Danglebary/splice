@@ -5,7 +5,7 @@ use regex::Regex;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Script {
-    pub sections: Vec<Section>,
+    pub(crate) sections: Vec<Section>,
 }
 
 impl Script {
@@ -35,19 +35,19 @@ impl Script {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct Section {
+pub(crate) struct Section {
     pub paths: Vec<String>,
     pub hunks: Vec<Hunk>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct Hunk {
+pub(crate) struct Hunk {
     pub line: usize,
     pub operation: Operation,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum Operation {
+pub(crate) enum Operation {
     Literal {
         block: Vec<BlockLine>,
         expectation: Expectation,
@@ -72,19 +72,11 @@ pub enum Operation {
 }
 
 #[derive(Debug)]
-pub struct Pattern {
+pub(crate) struct Pattern {
     regex: Regex,
 }
 
 impl Pattern {
-    /// # Errors
-    ///
-    /// Returns the compiler's error when `source` is not a valid pattern.
-    ///
-    /// # Panics
-    ///
-    /// Panics when the compiled pattern does not hold `source` as its text, which the
-    /// regex crate never does.
     pub fn compile(source: &str) -> Result<Self, regex::Error> {
         let regex = Regex::new(source)?;
         assert_eq!(
@@ -95,7 +87,6 @@ impl Pattern {
         Ok(Self { regex })
     }
 
-    #[must_use]
     pub const fn regex(&self) -> &Regex {
         &self.regex
     }
@@ -110,7 +101,7 @@ impl PartialEq for Pattern {
 impl Eq for Pattern {}
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum BlockLine {
+pub(crate) enum BlockLine {
     Context(String),
     Remove(String),
     Add(String),
