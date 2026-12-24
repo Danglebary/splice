@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use crate::restore::{remove_directories, restore_texts};
 use crate::stage::{discard, stage};
+use crate::stale::stale_files;
 use crate::{
     Action, FileFailure, NotWritten, ReadBackFault, Snapshot, Target, WriteFailure, Written,
 };
@@ -16,8 +17,11 @@ struct Change<'a> {
 impl Snapshot {
     /// # Errors
     ///
-    /// Returns `WriteFailure::NotWritten` when a file cannot be staged or replaced; every
-    /// file already replaced is put back then, and what could not be undone is listed.
+    /// Returns `WriteFailure::Stale` naming every file whose text or location is no longer
+    /// what was read; nothing is written then.
+    /// Returns `WriteFailure::NotWritten` when a file cannot be read again to compare it,
+    /// staged, or replaced; every file already replaced is put back then, and what could
+    /// not be undone is listed.
     /// Returns `WriteFailure::NotVerified` when every file is replaced and one cannot be
     /// read back or reads back different; the files stay as written, and the `Written` it
     /// carries restores them.
@@ -27,6 +31,7 @@ impl Snapshot {
     /// Panics when `texts` names a path that was not read, or lacks one that was.
     pub fn write(self, texts: &BTreeMap<&str, &str>) -> Result<Written, WriteFailure> {
         let changes = pair(&self.targets, texts);
+        check_current(&self.targets)?;
         replace_all(&changes).map_err(WriteFailure::NotWritten)?;
         let verified = read_back(&changes);
         let written = Written {
@@ -53,6 +58,19 @@ fn pair<'a>(targets: &'a [Target], texts: &BTreeMap<&str, &'a str>) -> Vec<Chang
         changes.push(Change { target, text });
     }
     changes
+}
+
+fn check_current(targets: &[Target]) -> Result<(), WriteFailure> {
+    match stale_files(targets) {
+        Ok(stale) if stale.is_empty() => Ok(()),
+        Ok(stale) => Err(WriteFailure::Stale(stale)),
+        Err(failed) => Err(WriteFailure::NotWritten(NotWritten {
+            failed,
+            temporaries: Vec::new(),
+            unrestored: Vec::new(),
+            directories: Vec::new(),
+        })),
+    }
 }
 
 fn replace_all(changes: &[Change<'_>]) -> Result<(), NotWritten> {
@@ -136,3 +154,6 @@ fn write_failure(target: &Target, error: std::io::Error) -> FileFailure {
         error,
     }
 }
+
+#[cfg(test)]
+mod tests;

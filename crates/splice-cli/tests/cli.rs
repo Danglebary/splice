@@ -10,10 +10,10 @@ use support::{Scratch, stderr, stdout};
 mod support {
     use std::fs;
     use std::fs::Permissions;
-    use std::io::Write;
+    use std::io::{Read, Write};
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
-    use std::process::{Command, Output, Stdio};
+    use std::process::{Child, Command, Output, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static NEXT_DIRECTORY: AtomicUsize = AtomicUsize::new(0);
@@ -64,6 +64,25 @@ mod support {
         }
 
         pub fn run(&self, arguments: &[&str], stdin: &str) -> Output {
+            let child = self.start(arguments, stdin);
+            child.wait_with_output().unwrap()
+        }
+
+        pub fn run_while_changed_by(
+            &self,
+            arguments: &[&str],
+            stdin: &str,
+            change: impl FnOnce(),
+        ) -> Output {
+            let mut child = self.start(arguments, stdin);
+            let mut printed = child.stdout.take().unwrap();
+            printed.read_exact(&mut [0]).unwrap();
+            change();
+            printed.read_to_end(&mut Vec::new()).unwrap();
+            child.wait_with_output().unwrap()
+        }
+
+        fn start(&self, arguments: &[&str], stdin: &str) -> Child {
             let mut child = Command::new(env!("CARGO_BIN_EXE_splice"))
                 .args(arguments)
                 .current_dir(&self.root)
@@ -75,7 +94,7 @@ mod support {
             let mut input = child.stdin.take().unwrap();
             input.write_all(stdin.as_bytes()).unwrap();
             drop(input);
-            child.wait_with_output().unwrap()
+            child
         }
     }
 
@@ -253,6 +272,19 @@ mod given_a_script_with_one_hunk_that_does_not_match {
         assert_eq!(scratch.read("a.txt"), "x\n");
         assert_eq!(scratch.read("b.txt"), "y\n");
         assert!(stderr(&output).contains("b.txt"));
+    }
+
+    #[test]
+    fn when_applied_creating_one_file_by_two_spellings_then_it_is_refused() {
+        let scratch = Scratch::new();
+
+        let output = scratch.run(
+            &[],
+            "=== new.txt\n@@ create\n+a\n=== ./new.txt\n@@ create\n+b\n",
+        );
+
+        assert_eq!(output.status.code(), Some(1));
+        assert!(!scratch.exists("new.txt"));
     }
 
     #[test]
@@ -544,13 +576,13 @@ mod given_the_try_subcommand {
     }
 
     #[test]
-    fn when_run_over_a_file_that_reads_back_different_then_it_is_restored_and_the_command_never_runs()
+    fn when_run_over_a_file_that_cannot_be_read_back_then_it_is_restored_and_the_command_never_runs()
      {
         let scratch = Scratch::new();
 
         let output = scratch.run(
             &["try", "--", "touch", "ran"],
-            "=== new.txt\n@@ create\n+a\n=== ./new.txt\n@@ create\n+b\n",
+            "=== .new.txt.splice\n@@ create\n+a\n=== new.txt\n@@ create\n+b\n",
         );
 
         assert_eq!(output.status.code(), Some(3));
@@ -578,6 +610,53 @@ mod given_the_try_subcommand {
         let interrupted =
             i32::from(splice_cli::exit_code::SIGNAL_BASE) + signal_hook::consts::SIGINT;
         assert_eq!(output.status.code(), Some(interrupted));
+    }
+}
+
+mod given_a_file_changed_by_another_process_while_the_diff_is_printed {
+    use super::*;
+
+    const LINUX_PIPE_BYTES: usize = 65_536;
+
+    fn script_whose_diff_outgrows_a_pipe() -> String {
+        let line = "y".repeat(LINUX_PIPE_BYTES * 2);
+        format!("=== a.txt\n@@\n-x\n+{line}\n=== made/new.txt\n@@ create\n+a\n")
+    }
+
+    #[test]
+    fn when_applied_then_it_exits_refused_naming_the_file_and_nothing_is_written() {
+        let scratch = Scratch::new();
+        scratch.write("a.txt", "x\n");
+        let script = script_whose_diff_outgrows_a_pipe();
+
+        let output = scratch.run_while_changed_by(&["--diff"], &script, || {
+            scratch.write("a.txt", "z\n");
+        });
+
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(
+            stderr(&output),
+            "splice: a.txt: the file changed after it was read; run the script again\n\
+             splice: nothing written\n"
+        );
+        assert_eq!(scratch.read("a.txt"), "z\n");
+        assert!(!scratch.exists("made"));
+    }
+
+    #[test]
+    fn when_tried_then_it_exits_refused_and_the_command_never_runs() {
+        let scratch = Scratch::new();
+        scratch.write("a.txt", "x\n");
+        let script = script_whose_diff_outgrows_a_pipe();
+
+        let arguments = ["try", "--diff", "--", "touch", "ran"];
+        let output = scratch.run_while_changed_by(&arguments, &script, || {
+            scratch.write("a.txt", "z\n");
+        });
+
+        assert_eq!(output.status.code(), Some(1));
+        assert!(!scratch.exists("ran"));
+        assert_eq!(scratch.read("a.txt"), "z\n");
     }
 }
 

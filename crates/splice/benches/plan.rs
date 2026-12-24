@@ -1,14 +1,15 @@
+use std::collections::BTreeMap;
 use std::hint::black_box;
 use std::time::Duration;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use splice::plan::plan;
-use splice::script::{Hunk, parse};
+use splice::script::{Script, parse};
 
 const ITEM_COUNTS: [usize; 3] = [400, 4_000, 40_000];
 const SAMPLE_COUNT: usize = 10;
 const WARM_UP_SECONDS: u64 = 1;
 const MEASUREMENT_SECONDS: u64 = 3;
+const PATH: &str = "file";
 const LAST_LINE: &str = "// end of items";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,11 +54,12 @@ const CASES: [Case; 5] = [
 
 fn plan_by_length(criterion: &mut Criterion) {
     for case in &CASES {
-        let hunks = parsed(case.hunk);
+        let script = parsed(case.hunk);
         let mut group = criterion.benchmark_group(case.name);
         for count in ITEM_COUNTS {
             let text = items(count);
-            let planned = plan(Some(text.as_str()), &hunks);
+            let texts = BTreeMap::from([(PATH, Some(text.as_str()))]);
+            let planned = script.plan(&texts);
             let outcome = if planned.is_ok() {
                 Outcome::Applied
             } else {
@@ -70,11 +72,11 @@ fn plan_by_length(criterion: &mut Criterion) {
             };
             group.throughput(Throughput::Elements(elements));
             let id = BenchmarkId::from_parameter(line_count);
-            group.bench_with_input(id, &text, |bencher, text| {
+            group.bench_with_input(id, &texts, |bencher, texts| {
                 bencher.iter(|| {
-                    let original = black_box(text.as_str());
-                    let declared = black_box(hunks.as_slice());
-                    plan(Some(original), declared)
+                    let originals = black_box(texts);
+                    let declared = black_box(&script);
+                    declared.plan(originals)
                 });
             });
         }
@@ -82,16 +84,13 @@ fn plan_by_length(criterion: &mut Criterion) {
     }
 }
 
-fn parsed(hunk: &str) -> Vec<Hunk> {
-    let text = format!("=== file\n{hunk}");
+fn parsed(hunk: &str) -> Script {
+    let text = format!("=== {PATH}\n{hunk}");
     let Ok(script) = parse(&text) else {
         unreachable!("every case's hunk is written in the grammar");
     };
-    let Some(section) = script.sections.into_iter().next() else {
-        unreachable!("a script naming a file holds its section");
-    };
-    assert!(!section.hunks.is_empty(), "a case declares a hunk");
-    section.hunks
+    assert_eq!(script.hunk_count(), 1, "a case declares one hunk");
+    script
 }
 
 fn items(count: usize) -> String {

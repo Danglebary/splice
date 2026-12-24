@@ -20,15 +20,29 @@ pub enum Reason {
     NotText,
     TooLarge { bytes: u64 },
     SameFileAs { path: String },
+    OutsideRoot,
 }
 
 #[derive(Debug)]
 pub enum WriteFailure {
+    Stale(Vec<StaleFile>),
     NotWritten(NotWritten),
     NotVerified {
         written: Written,
         fault: ReadBackFault,
     },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct StaleFile {
+    pub path: String,
+    pub reason: StaleReason,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StaleReason {
+    TextChanged,
+    LocationMoved,
 }
 
 #[derive(Debug)]

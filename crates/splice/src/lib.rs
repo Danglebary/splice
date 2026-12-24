@@ -1,4 +1,4 @@
-pub mod diff;
+mod diff;
 mod error_text;
 pub mod plan;
 pub mod script;
