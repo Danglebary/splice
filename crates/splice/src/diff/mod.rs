@@ -2,10 +2,6 @@ use similar::TextDiff;
 
 const CONTEXT_LINES: usize = 3;
 
-/// # Panics
-///
-/// Panics when the texts differ and the diff renders empty, which `similar` never does.
-#[must_use]
 pub fn unified(path: &str, before: Option<&str>, after: &str) -> String {
     let old_header = if before.is_some() {
         format!("a/{path}")

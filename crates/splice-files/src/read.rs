@@ -3,38 +3,45 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::{Action, FileFailure, ReadFailure, Reason, Refusal, Snapshot, Target};
+use crate::root::resolve;
+use crate::{Action, FileFailure, ReadFailure, Reason, Refusal, Root, Snapshot, Target};
 
 pub const FILE_BYTES_MAX: u64 = 67_108_864;
 
-/// # Errors
-///
-/// Returns every refusal when a file is not UTF-8 text, holds more than
-/// `FILE_BYTES_MAX` bytes, or is the same file as an earlier path. Returns the failure of
-/// the first file that cannot be read, whatever was refused before it.
-pub fn read<'a>(paths: impl IntoIterator<Item = &'a str>) -> Result<Snapshot, ReadFailure> {
-    let mut targets: Vec<Target> = Vec::new();
-    let mut refusals: Vec<Refusal> = Vec::new();
-    for path in paths {
-        match load(path, &targets) {
-            Ok(Ok(target)) => targets.push(target),
-            Ok(Err(reason)) => refusals.push(Refusal {
-                path: path.to_owned(),
-                reason,
-            }),
-            Err(error) => {
-                return Err(ReadFailure::Unreadable(FileFailure {
-                    path: PathBuf::from(path),
-                    action: Action::Read,
-                    error,
-                }));
+impl Root {
+    /// # Errors
+    ///
+    /// Returns every refusal when a file is not UTF-8 text, holds more than
+    /// `FILE_BYTES_MAX` bytes, is the same file as an earlier path, or lies outside a
+    /// confined root. Returns the failure of the first file that cannot be read, whatever
+    /// was refused before it.
+    pub fn read<'a>(
+        &self,
+        paths: impl IntoIterator<Item = &'a str>,
+    ) -> Result<Snapshot, ReadFailure> {
+        let mut targets: Vec<Target> = Vec::new();
+        let mut refusals: Vec<Refusal> = Vec::new();
+        for path in paths {
+            match load(self, path, &targets) {
+                Ok(Ok(target)) => targets.push(target),
+                Ok(Err(reason)) => refusals.push(Refusal {
+                    path: path.to_owned(),
+                    reason,
+                }),
+                Err(error) => {
+                    return Err(ReadFailure::Unreadable(FileFailure {
+                        path: PathBuf::from(path),
+                        action: Action::Read,
+                        error,
+                    }));
+                }
             }
         }
-    }
-    if refusals.is_empty() {
-        Ok(Snapshot { targets })
-    } else {
-        Err(ReadFailure::Refused(refusals))
+        if refusals.is_empty() {
+            Ok(Snapshot { targets })
+        } else {
+            Err(ReadFailure::Refused(refusals))
+        }
     }
 }
 
@@ -48,8 +55,8 @@ impl Snapshot {
     }
 }
 
-fn load(path: &str, earlier: &[Target]) -> io::Result<Result<Target, Reason>> {
-    let target = match open(path)? {
+fn load(root: &Root, path: &str, earlier: &[Target]) -> io::Result<Result<Target, Reason>> {
+    let target = match open(root, path)? {
         Ok(target) => target,
         Err(reason) => return Ok(Err(reason)),
     };
@@ -64,15 +71,20 @@ fn load(path: &str, earlier: &[Target]) -> io::Result<Result<Target, Reason>> {
     }
 }
 
-fn open(path: &str) -> io::Result<Result<Target, Reason>> {
-    let given = PathBuf::from(path);
-    let metadata = match fs::metadata(&given) {
+fn open(root: &Root, path: &str) -> io::Result<Result<Target, Reason>> {
+    let given = root.join(path);
+    let location = resolve(&given)?;
+    if !root.admits(&location) {
+        return Ok(Err(Reason::OutsideRoot));
+    }
+    let metadata = match fs::metadata(&location) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let directories = missing_directories(&given)?;
+            let directories = missing_directories(&location)?;
             return Ok(Ok(Target {
                 path: path.to_owned(),
-                location: given,
+                given,
+                location,
                 original: None,
                 permissions: None,
                 directories,
@@ -85,13 +97,13 @@ fn open(path: &str) -> io::Result<Result<Target, Reason>> {
             bytes: metadata.len(),
         }));
     }
-    let location = fs::canonicalize(&given)?;
     let bytes = fs::read(&location)?;
     let Ok(original) = String::from_utf8(bytes) else {
         return Ok(Err(Reason::NotText));
     };
     Ok(Ok(Target {
         path: path.to_owned(),
+        given,
         location,
         original: Some(original),
         permissions: Some(metadata.permissions()),
@@ -99,12 +111,9 @@ fn open(path: &str) -> io::Result<Result<Target, Reason>> {
     }))
 }
 
-fn missing_directories(path: &Path) -> io::Result<Vec<PathBuf>> {
+fn missing_directories(location: &Path) -> io::Result<Vec<PathBuf>> {
     let mut missing = Vec::new();
-    for directory in path.ancestors().skip(1) {
-        if directory.as_os_str().is_empty() {
-            break;
-        }
+    for directory in location.ancestors().skip(1) {
         match fs::symlink_metadata(directory) {
             Ok(_) => break,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {

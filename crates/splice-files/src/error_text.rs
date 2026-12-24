@@ -3,7 +3,7 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::{
     Action, FileFailure, NotWritten, ReadBackFault, ReadFailure, Reason, Refusal, RestoreFailure,
-    WriteFailure,
+    StaleFile, StaleReason, WriteFailure,
 };
 
 impl Error for ReadFailure {}
@@ -31,6 +31,10 @@ impl Display for Refusal {
             Reason::SameFileAs { path } => {
                 write!(formatter, "this path names the same file as `{path}`")
             }
+            Reason::OutsideRoot => write!(
+                formatter,
+                "the file lies outside the directory edits are confined to"
+            ),
         }
     }
 }
@@ -40,8 +44,24 @@ impl Error for WriteFailure {}
 impl Display for WriteFailure {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Stale(files) => write_lines(formatter, files),
             Self::NotWritten(undone) => write!(formatter, "{undone}"),
             Self::NotVerified { fault, .. } => write!(formatter, "{fault}"),
+        }
+    }
+}
+
+impl Error for StaleFile {}
+
+impl Display for StaleFile {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}: ", self.path)?;
+        match self.reason {
+            StaleReason::TextChanged => write!(formatter, "the file changed after it was read"),
+            StaleReason::LocationMoved => write!(
+                formatter,
+                "the path leads to another place than when it was read"
+            ),
         }
     }
 }

@@ -18,13 +18,12 @@ pub fn write_atomically(target: &Target, text: &str) -> io::Result<()> {
 pub fn stage(target: &Target, text: &str) -> io::Result<PathBuf> {
     let location = &target.location;
     let permissions = target.permissions.as_ref();
-    let directory = match location.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
+    let Some(directory) = location.parent() else {
+        unreachable!("a file's location lies inside a directory");
     };
     fs::create_dir_all(directory)?;
     let Some(name) = location.file_name() else {
-        return Err(io::Error::other("the path names no file"));
+        unreachable!("a resolved location ends in the file's name");
     };
     let mode = permissions.map_or(NEW_FILE_MODE, |_| PRIVATE_FILE_MODE);
     let (temporary, file) = create_temporary(directory, name, mode)?;

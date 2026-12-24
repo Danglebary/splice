@@ -11,7 +11,7 @@ use splice::script::{self, Script};
 use splice_cli::cli::{self, Command, Options};
 use splice_cli::guard::{self, HookInput, Verdict};
 use splice_cli::{exit_code, report};
-use splice_files::{ReadFailure, Snapshot, WriteFailure, Written};
+use splice_files::{ReadFailure, Root, Snapshot, WriteFailure, Written};
 
 const SCRIPT_BYTES_MAX: u64 = 16_777_216;
 const HOOK_INPUT_BYTES_MAX: u64 = 4_194_304;
@@ -68,7 +68,7 @@ fn run_apply(options: &Options) -> u8 {
         }
         Err(failure) => {
             eprint!("{}", report::write_failure(&failure));
-            exit_code::IO
+            write_failure_code(&failure)
         }
     }
 }
@@ -130,12 +130,20 @@ fn run_try(options: &Options, expect_failure: bool, program: &[String]) -> u8 {
 
 fn abandon(failure: WriteFailure) -> u8 {
     eprint!("{}", report::write_failure(&failure));
+    let code = write_failure_code(&failure);
     match failure {
-        WriteFailure::NotWritten(_) => exit_code::IO,
+        WriteFailure::Stale(_) | WriteFailure::NotWritten(_) => code,
         WriteFailure::NotVerified { written, .. } => match restore(written) {
-            Ok(()) => exit_code::IO,
-            Err(code) => code,
+            Ok(()) => code,
+            Err(restore_code) => restore_code,
         },
+    }
+}
+
+const fn write_failure_code(failure: &WriteFailure) -> u8 {
+    match failure {
+        WriteFailure::Stale(_) => exit_code::REFUSED,
+        WriteFailure::NotWritten(_) | WriteFailure::NotVerified { .. } => exit_code::IO,
     }
 }
 
@@ -207,7 +215,12 @@ fn run_guard() -> u8 {
 
 fn load_edit(options: &Options) -> Result<Edit, u8> {
     let script = read_script(options)?;
-    let snapshot = splice_files::read(script.paths()).map_err(|failure| {
+    let directory = std::env::current_dir().map_err(|error| {
+        eprint!("{}", report::working_directory_unreadable(&error));
+        exit_code::IO
+    })?;
+    let root = Root::unconfined(directory);
+    let snapshot = root.read(script.paths()).map_err(|failure| {
         eprint!("{}", report::read_failure(&failure));
         match failure {
             ReadFailure::Refused(_) => exit_code::REFUSED,

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use splice::plan::{self, FileRefusal};
 use splice::script::Fault;
-use splice_files::Action;
+use splice_files::{Action, StaleReason};
 
 use super::*;
 
@@ -73,6 +73,27 @@ mod given_files_refused_at_reading {
 
 mod given_a_write_that_failed {
     use super::*;
+
+    #[test]
+    fn when_rendered_over_files_that_changed_then_each_is_named_with_the_remedy() {
+        let files = [
+            ("a", StaleReason::TextChanged),
+            ("b", StaleReason::LocationMoved),
+        ]
+        .map(|(path, reason)| StaleFile {
+            path: path.to_owned(),
+            reason,
+        });
+
+        let message = write_failure(&WriteFailure::Stale(files.into()));
+
+        assert_eq!(
+            message,
+            "splice: a: the file changed after it was read; run the script again\n\
+             splice: b: the path leads to another place than when it was read; run the script again\n\
+             splice: nothing written\n"
+        );
+    }
 
     fn undone(unrestored: Vec<FileFailure>) -> WriteFailure {
         WriteFailure::NotWritten(NotWritten {

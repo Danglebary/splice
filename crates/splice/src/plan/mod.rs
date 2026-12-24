@@ -4,7 +4,7 @@ use std::ops::Range;
 use crate::diff;
 use crate::script::{BlockLine, Expectation, Hunk, Operation, Pattern, Script};
 
-pub const FOUND_LINES_SHOWN_MAX: usize = 10;
+pub(crate) const FOUND_LINES_SHOWN_MAX: usize = 10;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Plan {
@@ -92,8 +92,7 @@ impl Script {
     ///
     /// # Panics
     ///
-    /// Panics when `texts` lacks a path the script names, or a section holds no hunk,
-    /// which no parsed script does.
+    /// Panics when `texts` lacks a path the script names.
     pub fn plan(&self, texts: &BTreeMap<&str, Option<&str>>) -> Result<Plan, PlanError> {
         let mut files: Vec<PlannedFile> = Vec::new();
         let mut refusals: Vec<FileRefusal> = Vec::new();
@@ -144,15 +143,7 @@ impl Plan {
     }
 }
 
-/// # Errors
-///
-/// Returns every refusal when any hunk cannot apply as declared, or when the hunks
-/// together would leave the text as it was; nothing is applied then.
-///
-/// # Panics
-///
-/// Panics when `hunks` is empty, which no parsed script produces.
-pub fn plan(original: Option<&str>, hunks: &[Hunk]) -> Result<String, Vec<Refusal>> {
+fn plan(original: Option<&str>, hunks: &[Hunk]) -> Result<String, Vec<Refusal>> {
     let Some(first) = hunks.first() else {
         unreachable!("a file is planned with at least one hunk");
     };
