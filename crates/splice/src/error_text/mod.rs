@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use crate::plan::{NearMiss, Reason, Refusal};
+use crate::plan::{FileRefusal, NearMiss, PlanError, Reason, Refusal};
 use crate::script::{Expectation, Fault, ScriptError};
 
 impl Error for ScriptError {}
@@ -10,6 +10,28 @@ impl Display for ScriptError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         let fault = fault(&self.fault);
         write!(formatter, "script line {}: {fault}", self.line)
+    }
+}
+
+impl Error for PlanError {}
+
+impl Display for PlanError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        for (index, refused) in self.refusals.iter().enumerate() {
+            if index > 0 {
+                writeln!(formatter)?;
+            }
+            write!(formatter, "{refused}")?;
+        }
+        Ok(())
+    }
+}
+
+impl Error for FileRefusal {}
+
+impl Display for FileRefusal {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}: {}", self.path, self.refusal)
     }
 }
 
@@ -91,13 +113,6 @@ fn reason(reason: &Reason) -> String {
     match reason {
         Reason::Missing => "the file does not exist; `@@ create` writes a new file".to_owned(),
         Reason::Exists => "`@@ create` found the file already there".to_owned(),
-        Reason::NotText => "the file is not UTF-8 text".to_owned(),
-        Reason::TooLarge { bytes } => {
-            format!("the file holds {bytes} bytes, past the limit splice reads")
-        }
-        Reason::SameFileAs { path } => {
-            format!("this path names the same file as `{path}`; give each file one section")
-        }
         Reason::Count {
             expected,
             found,

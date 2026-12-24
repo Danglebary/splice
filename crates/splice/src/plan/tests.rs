@@ -686,3 +686,98 @@ mod given_an_empty_file {
         assert_eq!(applied("", "@@ final newline\n"), "\n");
     }
 }
+
+mod given_a_script_over_several_files {
+    use super::*;
+
+    #[test]
+    fn when_planned_with_two_files_refused_then_each_refusal_stands_beside_its_path_in_order() {
+        let script = parse(
+            "=== z.txt\n@@\n-absent\n+y\n=== sound.txt\n@@\n-x\n+y\n=== a.txt\n@@ create\n+a\n",
+        )
+        .unwrap();
+        let texts = BTreeMap::from([
+            ("a.txt", Some("x\n")),
+            ("sound.txt", Some("x\n")),
+            ("z.txt", None),
+        ]);
+
+        let refusals = script.plan(&texts).unwrap_err().refusals;
+
+        assert_eq!(
+            refusals,
+            [
+                FileRefusal {
+                    path: "z.txt".to_owned(),
+                    refusal: Refusal {
+                        hunk_line: 2,
+                        reason: Reason::Missing
+                    }
+                },
+                FileRefusal {
+                    path: "a.txt".to_owned(),
+                    refusal: Refusal {
+                        hunk_line: 10,
+                        reason: Reason::Exists
+                    }
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn when_planned_then_each_path_has_its_new_text() {
+        let script = parse("=== b.txt\n=== a.txt\n@@\n-x\n+y\n").unwrap();
+        let texts = BTreeMap::from([("a.txt", Some("x\n1\n")), ("b.txt", Some("x\n2\n"))]);
+
+        let plan = script.plan(&texts).unwrap();
+
+        assert_eq!(
+            plan.texts(),
+            BTreeMap::from([("a.txt", "y\n1\n"), ("b.txt", "y\n2\n")])
+        );
+    }
+
+    #[test]
+    fn when_planned_then_the_diff_holds_every_file_in_the_order_of_the_script() {
+        let script = parse("=== b.txt\n=== a.txt\n@@\n-x\n+y\n").unwrap();
+        let texts = BTreeMap::from([("a.txt", Some("x\n")), ("b.txt", Some("x\n"))]);
+
+        let plan = script.plan(&texts).unwrap();
+
+        let expected = ["b.txt", "a.txt"].map(|path| diff::unified(path, Some("x\n"), "y\n"));
+        assert_eq!(plan.diff(), expected.concat());
+    }
+
+    #[test]
+    fn when_its_paths_are_listed_then_they_stand_in_the_order_of_the_script() {
+        let script = parse("=== b.txt\n=== a.txt\n@@\n-x\n+y\n=== 0.txt\n@@\n-x\n+y\n").unwrap();
+
+        let paths: Vec<&str> = script.paths().collect();
+
+        assert_eq!(paths, ["b.txt", "a.txt", "0.txt"]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn when_planned_without_a_text_for_a_path_it_names_then_it_panics() {
+        let script = parse("=== a.txt\n@@\n-x\n+y\n").unwrap();
+
+        let _ = script.plan(&BTreeMap::new());
+    }
+}
+
+mod given_a_script_creating_a_file {
+    use super::*;
+
+    #[test]
+    fn when_planned_then_the_plan_holds_its_text_and_a_diff_from_nothing() {
+        let script = parse("=== new.txt\n@@ create\n+a\n").unwrap();
+        let texts = BTreeMap::from([("new.txt", None)]);
+
+        let plan = script.plan(&texts).unwrap();
+
+        assert_eq!(plan.texts(), BTreeMap::from([("new.txt", "a\n")]));
+        assert_eq!(plan.diff(), diff::unified("new.txt", None, "a\n"));
+    }
+}
