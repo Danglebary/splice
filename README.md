@@ -49,12 +49,43 @@ It installs to `~/.local/bin`, or to `$SPLICE_INSTALL_DIR`. With Nix, `nix profi
 
 The Claude Code plugin, once the binary is on `PATH`:
 
-```
+```text
 /plugin marketplace add Danglebary/splice
 /plugin install splice@splice
 ```
 
 The hook runs `splice guard` before every Bash call. Without the binary on `PATH` every call reports a non-blocking hook error, which is the signal to install it.
+
+## Use it from Rust
+
+The program is a thin layer over two libraries, and another program can call them the same way. `splice` parses a script and plans it against text, and does no IO. `splice-files` reads the files, writes all of them or none, and restores them. Neither knows of the other, so the planning is usable alone over text from anywhere.
+
+```toml
+[dependencies]
+splice = { git = "https://github.com/Danglebary/splice", tag = "v0.6.0" }
+splice-files = { git = "https://github.com/Danglebary/splice", tag = "v0.6.0" }
+```
+
+```rust
+use std::error::Error;
+use std::path::Path;
+
+use splice::script;
+use splice_files::Root;
+
+fn edit(directory: &Path, text: &str) -> Result<String, Box<dyn Error>> {
+    let root = Root::confined(directory)?;
+    let script = script::parse(text)?;
+    let snapshot = root.read(script.paths())?;
+    let plan = script.plan(&snapshot.texts())?;
+    snapshot.write(&plan.texts())?;
+    Ok(plan.diff())
+}
+```
+
+A confined root refuses every path whose real location lies outside the directory, symbolic links included; `Root::unconfined` takes any path. Both take an absolute directory. Every failure is a type to match on, and its text says what to correct, so it can go back to an agent as it stands. `write` returns a `Written`, whose `restore` puts every file back.
+
+splice takes no lock. A file that changed after it was read is refused, up to the moment before the files are replaced; another process writing in that last moment can still lose its edit, and one swapping a directory for a link can still lead a write outside a confined root.
 
 ## Exit status
 
