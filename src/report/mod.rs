@@ -1,6 +1,3 @@
-//! Every message splice prints, rendered from the library's typed outcomes. Pure, so
-//! each message is built from values a test constructs.
-
 use std::num::NonZeroUsize;
 
 use crate::cli::UsageFault;
@@ -8,7 +5,6 @@ use crate::guard::{HookInputFault, Offense};
 use crate::plan::{NearMiss, Reason, Refusal};
 use crate::script::{Expectation, Fault, ScriptError};
 
-/// The whole grammar, which is what an agent reads before writing its first script.
 pub const HELP: &str = "\
 splice: apply literal, count-checked edits to text files, all of them or none.
 
@@ -85,14 +81,11 @@ pub const NOTHING_WRITTEN: &str = "splice: nothing written\n";
 
 pub const INTERRUPTED: &str = "splice: interrupted; the files are restored\n";
 
-/// What a script that landed wrote: the hunks it holds and the files they went to.
 pub struct Landed {
     pub hunk_count: NonZeroUsize,
     pub file_count: NonZeroUsize,
 }
 
-/// The one line a script that landed prints, counting its hunks and the files they
-/// were written to.
 #[must_use]
 pub fn landed(counts: &Landed) -> String {
     let hunks = quantity(counts.hunk_count, "hunk");
@@ -100,7 +93,6 @@ pub fn landed(counts: &Landed) -> String {
     format!("splice: {hunks} written to {files}\n")
 }
 
-/// A count and its noun, the noun plural for every count but one.
 fn quantity(count: NonZeroUsize, noun: &str) -> String {
     if count.get() == 1 {
         format!("1 {noun}")
@@ -368,8 +360,6 @@ pub fn hook_input_fault(fault: &HookInputFault) -> String {
     format!("splice guard: the hook input is not what Claude Code sends: {detail}\n")
 }
 
-/// What the agent reads when the hook blocks its command: what was blocked, and the
-/// whole of what it needs to redo the edit with splice.
 #[must_use]
 pub fn guard_denial(offense: Offense) -> String {
     let blocked = match offense {

@@ -1,20 +1,14 @@
-//! The edit script's grammar. Everything here is pure, text in and a typed script or the
-//! first fault out, so every rule of the grammar is tested without touching a file.
-
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
 
 use regex::Regex;
 
-/// A parsed script: the files it edits, in the order it names them, each with its hunks.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Script {
     pub sections: Vec<Section>,
 }
 
 impl Script {
-    /// How many hunks the script holds, a hunk shared by several files counted once.
-    ///
     /// # Panics
     ///
     /// Panics when a section holds no hunk, which no parsed script does.
@@ -34,63 +28,49 @@ impl Script {
     }
 }
 
-/// The paths named by consecutive `===` lines and the hunks applied to each of them.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Section {
     pub paths: Vec<String>,
     pub hunks: Vec<Hunk>,
 }
 
-/// One `@@` hunk. `line` is the one-based script line of its header, which names the
-/// hunk in every message about it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Hunk {
     pub line: usize,
     pub operation: Operation,
 }
 
-/// What a hunk does to its file.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Operation {
-    /// Matches the block's context and removed lines literally, line by line.
     Literal {
         block: Vec<BlockLine>,
         expectation: Expectation,
     },
-    /// Matches `pattern` over the whole text and replaces each match with the
-    /// `replacement` lines joined at the file's own line break, where `$1` and `${name}`
-    /// expand to the match's groups.
     Regex {
         pattern: Pattern,
         replacement: Vec<String>,
         expectation: Expectation,
     },
-    /// Matches the `old` lines, joined at the file's own line break, as text anywhere in
-    /// the file, mid-line included, and replaces each match with the `new` lines joined
-    /// the same way.
     Inline {
         old: Vec<String>,
         new: Vec<String>,
         expectation: Expectation,
     },
-    /// Adds the lines at the end of an existing file.
-    Append { lines: Vec<String> },
-    /// Writes a file that does not exist yet, holding the lines.
-    Create { lines: Vec<String> },
-    /// Ends the file's last line with the file's own line break.
+    Append {
+        lines: Vec<String>,
+    },
+    Create {
+        lines: Vec<String>,
+    },
     FinalNewline,
 }
 
-/// A regex hunk's pattern, compiled once as the script is parsed. Two patterns are equal
-/// when their source text is.
 #[derive(Debug)]
 pub struct Pattern {
     regex: Regex,
 }
 
 impl Pattern {
-    /// Compiles `source` under the regex crate's default options.
-    ///
     /// # Errors
     ///
     /// Returns the compiler's error when `source` is not a valid pattern.
@@ -109,7 +89,6 @@ impl Pattern {
         Ok(Self { regex })
     }
 
-    /// The compiled pattern.
     #[must_use]
     pub const fn regex(&self) -> &Regex {
         &self.regex
@@ -117,8 +96,6 @@ impl Pattern {
 }
 
 impl PartialEq for Pattern {
-    // Every pattern compiles from its source under the same default options, so equal
-    // source text means the two match alike.
     fn eq(&self, other: &Self) -> bool {
         self.regex.as_str() == other.regex.as_str()
     }
@@ -126,19 +103,15 @@ impl PartialEq for Pattern {
 
 impl Eq for Pattern {}
 
-/// One line of a literal hunk's block.
 #[derive(Debug, PartialEq, Eq)]
 pub enum BlockLine {
     Context(String),
     Remove(String),
     Add(String),
-    /// A `~` under a context line: the lines it stands for are matched and kept.
     ElideKeep,
-    /// A `~` under a removed line: the lines it stands for are matched and removed.
     ElideRemove,
 }
 
-/// How many matches a hunk declares, and where.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Expectation {
     Once,
@@ -147,55 +120,40 @@ pub enum Expectation {
     AtLine(NonZeroUsize),
 }
 
-/// The first fault in a script, at the one-based line it was found on.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ScriptError {
     pub line: usize,
     pub fault: Fault,
 }
 
-/// Every way a script breaks the grammar.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Fault {
     EmptyScript,
     LineBeforeFirstFile,
     LineBeforeFirstHunk,
     EmptyPath,
-    PathRepeated {
-        first_line: usize,
-    },
+    PathRepeated { first_line: usize },
     FileWithoutHunks,
-    UnknownHeader {
-        header: String,
-    },
-    InvalidNumber {
-        word: String,
-    },
+    UnknownHeader { header: String },
+    InvalidNumber { word: String },
     UnexpectedLine,
     NoAnchor,
-    /// A literal hunk holding context lines alone, which can only keep what it matches.
     OnlyContextLines,
     ChangesNothing,
     ElisionWithoutLineAbove,
     ElisionWithoutLineBelow,
     RegexWithoutPattern,
     RegexWithContext,
-    RegexInvalid {
-        message: String,
-    },
+    RegexInvalid { message: String },
     InlineWithoutText,
     InlineWithContext,
     OnlyAddedLines,
     AppendEmpty,
-    JsonlInvalid {
-        message: String,
-    },
+    JsonlInvalid { message: String },
     CreateNotAlone,
     FinalNewlineWithLines,
 }
 
-/// Parses a whole script.
-///
 /// # Errors
 ///
 /// Returns the first fault, at the line it was found on.
@@ -255,8 +213,6 @@ pub fn parse(text: &str) -> Result<Script, ScriptError> {
     close(sections)
 }
 
-/// A line of script text, classified without context: what it is never depends on the
-/// lines around it, which is what lets content hold any text once it carries a marker.
 enum Item<'t> {
     Blank,
     File(&'t str),
@@ -265,7 +221,6 @@ enum Item<'t> {
     Unexpected,
 }
 
-/// A line inside a hunk's body, before the header decides what it means.
 #[derive(Clone, Copy)]
 enum Entry<'t> {
     Blank,
@@ -275,7 +230,6 @@ enum Entry<'t> {
     Elision,
 }
 
-/// What a hunk's header declares, before its body is read.
 enum Header {
     Literal(Expectation),
     Regex(Expectation),
@@ -566,8 +520,6 @@ fn build_literal(
     Ok(Operation::Literal { block, expectation })
 }
 
-/// An elision takes the role of the line directly above it, and needs a matched line
-/// somewhere below it to end the lines it stands for.
 fn elision<'b, 't: 'b>(
     above: &[BlockLine],
     mut below: impl Iterator<Item = &'b (usize, Entry<'t>)>,

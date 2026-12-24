@@ -1,7 +1,3 @@
-//! The imperative shell: reads the script and the files, writes the files, runs the
-//! command under `try`, and turns every outcome into an exit code. Every decision it acts
-//! on is made by the library.
-
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Read, Write};
@@ -20,23 +16,12 @@ use splice::plan::{self, Reason, Refusal};
 use splice::script::{self, Script};
 use splice::{diff, exit_code, report};
 
-/// The largest script read, so a runaway pipe cannot exhaust memory.
 const SCRIPT_BYTES_MAX: u64 = 16_777_216;
-/// The largest file edited.
 const FILE_BYTES_MAX: u64 = 67_108_864;
-/// The largest hook input read.
 const HOOK_INPUT_BYTES_MAX: u64 = 4_194_304;
-/// How many names beside a file are tried for its temporary before staging gives up:
-/// enough to step past the leftovers of a few interrupted runs, and a bound on a
-/// directory someone has filled with them.
 const TEMPORARY_NAMES_MAX: usize = 16;
-/// The mode a temporary holding an existing file's text is created with, readable by its
-/// owner alone until it takes the original's permissions.
 const PRIVATE_FILE_MODE: u32 = 0o600;
-/// The mode a new file is created with before the umask applies, the one
-/// `File::create` uses.
 const NEW_FILE_MODE: u32 = 0o666;
-/// The interruption flag's value until a signal arrives; signals are numbered from 1.
 const NO_SIGNAL: usize = 0;
 
 fn main() -> ExitCode {
@@ -65,10 +50,6 @@ fn main() -> ExitCode {
     ExitCode::from(code)
 }
 
-/// A file a script edits, as it stood before any write. `location` is the canonical
-/// path of an existing file, so a symbolic link is edited at its target. `directories`
-/// are those above a new file that do not exist yet, deepest first, which writing it
-/// makes.
 struct Target {
     path: String,
     location: PathBuf,
@@ -82,7 +63,6 @@ struct Change {
     planned: String,
 }
 
-/// A script's planned changes, one per file, and the count of hunks the script holds.
 struct Batch {
     changes: Vec<Change>,
     hunk_count: usize,
@@ -115,7 +95,6 @@ fn run_apply(options: &Options) -> u8 {
     verified
 }
 
-/// The counts a batch that landed reports.
 fn landed_of(batch: &Batch) -> report::Landed {
     let Some(hunk_count) = NonZeroUsize::new(batch.hunk_count) else {
         unreachable!("the parser refuses a script without hunks");
@@ -147,7 +126,6 @@ fn run_try(options: &Options, expect_failure: bool, program: &[String]) -> u8 {
     if let Err(code) = write_all(&changes) {
         return code;
     }
-    // An interrupt that lands while the files are written keeps the command from starting.
     let status = if interruption.load(Ordering::SeqCst) == NO_SIGNAL {
         let command = process::Command::new(name)
             .args(arguments)
@@ -177,10 +155,6 @@ fn run_try(options: &Options, expect_failure: bool, program: &[String]) -> u8 {
     command_outcome(name, status, expect_failure)
 }
 
-/// A flag holding the number of the first signal that interrupts `try`. Each handler
-/// replaces its signal's default of ending splice, so an interrupt reaches the command
-/// and splice lives on to restore the files; handlers do not survive the command's exec,
-/// so the command still ends on the signal as usual.
 fn register_interruption() -> Result<Arc<AtomicUsize>, u8> {
     let interruption = Arc::new(AtomicUsize::new(NO_SIGNAL));
     for signal in [SIGINT, SIGTERM, SIGHUP] {
@@ -198,8 +172,6 @@ fn register_interruption() -> Result<Arc<AtomicUsize>, u8> {
     Ok(interruption)
 }
 
-/// The shells' code for a run ended by `signal`, which an interrupted `try` exits with
-/// whatever the command did, since an interrupted run shows nothing about the edit.
 fn interrupted_code(signal: usize) -> u8 {
     let Ok(number) = u8::try_from(signal) else {
         unreachable!("the signals `try` handles are numbered below 128");
@@ -273,7 +245,6 @@ fn run_guard() -> u8 {
     }
 }
 
-/// Reads and parses the script, then reads and plans every file it names.
 fn load_changes(options: &Options) -> Result<Batch, u8> {
     let script = read_script(options)?;
     match prepare(&script) {
@@ -329,7 +300,6 @@ fn read_script(options: &Options) -> Result<Script, u8> {
     })
 }
 
-/// Reads at most `limit` bytes, and `None` when the reader holds more.
 fn read_bounded(reader: impl Read, limit: u64) -> io::Result<Option<Vec<u8>>> {
     let mut bytes = Vec::new();
     reader
@@ -399,7 +369,6 @@ fn prepare(script: &Script) -> Prepared {
     }
 }
 
-/// The file as it stands, `Ok(Err(..))` for a file splice refuses to edit.
 fn load(path: &str) -> io::Result<Result<Target, Reason>> {
     let written = PathBuf::from(path);
     let metadata = match fs::metadata(&written) {
@@ -436,7 +405,6 @@ fn load(path: &str) -> io::Result<Result<Target, Reason>> {
     }))
 }
 
-/// The directories above `path` that do not exist yet, deepest first.
 fn missing_directories(path: &Path) -> io::Result<Vec<PathBuf>> {
     let mut missing = Vec::new();
     for directory in path.ancestors().skip(1) {
@@ -467,10 +435,6 @@ fn print_diffs(changes: &[Change]) {
     }
 }
 
-/// Writes every change or none. Every new text is written and synced beside its file
-/// before any file is replaced, so a full disk or a locked directory fails while every
-/// original still stands; a replacement that fails puts back the files replaced before
-/// it.
 fn write_all(changes: &[Change]) -> Result<(), u8> {
     let staged = stage_all(changes)?;
     assert_eq!(
@@ -481,8 +445,6 @@ fn write_all(changes: &[Change]) -> Result<(), u8> {
     commit_all(changes, &staged)
 }
 
-/// The temporary file holding each change's text, removing every one written when one
-/// fails.
 fn stage_all(changes: &[Change]) -> Result<Vec<PathBuf>, u8> {
     let mut staged: Vec<PathBuf> = Vec::with_capacity(changes.len());
     for change in changes {
@@ -506,8 +468,6 @@ fn stage_all(changes: &[Change]) -> Result<Vec<PathBuf>, u8> {
     Ok(staged)
 }
 
-/// Renames each staged temporary over its file. When one rename fails, the temporaries
-/// not yet renamed are removed and the files already replaced are restored.
 fn commit_all(changes: &[Change], staged: &[PathBuf]) -> Result<(), u8> {
     for (index, (change, temporary)) in changes.iter().zip(staged).enumerate() {
         let Err(error) = fs::rename(temporary, &change.target.location) else {
@@ -529,7 +489,6 @@ fn commit_all(changes: &[Change], staged: &[PathBuf]) -> Result<(), u8> {
     Ok(())
 }
 
-/// Removes temporaries that will never be renamed, naming any that remain.
 fn discard(temporaries: &[PathBuf]) {
     for temporary in temporaries {
         if let Err(error) = fs::remove_file(temporary) {
@@ -539,8 +498,6 @@ fn discard(temporaries: &[PathBuf]) {
     }
 }
 
-/// Reads every written file back, so a write that did not land as planned is reported
-/// rather than assumed.
 fn verify_written(changes: &[Change]) -> u8 {
     for change in changes {
         match fs::read_to_string(&change.target.location) {
@@ -558,8 +515,6 @@ fn verify_written(changes: &[Change]) -> u8 {
     exit_code::SUCCESS
 }
 
-/// Puts every file back as it was, removing those the script created, and reads each
-/// back. It restores every file it can even after one fails.
 fn restore(changes: &[&Change]) -> u8 {
     let mut code = exit_code::SUCCESS;
     for change in changes {
@@ -586,8 +541,6 @@ fn restore(changes: &[&Change]) -> u8 {
     code
 }
 
-/// Removes the directories each change's new file needed, deepest first. A directory
-/// that holds something else stays, and so does every directory above it.
 fn remove_directories(changes: &[&Change]) -> u8 {
     let mut code = exit_code::SUCCESS;
     for change in changes {
@@ -608,8 +561,6 @@ fn remove_directories(changes: &[&Change]) -> u8 {
     code
 }
 
-/// Writes a sibling temporary file, syncs it, and renames it over `location`, so a
-/// reader sees the old file or the new one and never a partial write.
 fn write_atomically(
     location: &Path,
     text: &str,
@@ -619,8 +570,6 @@ fn write_atomically(
     fs::rename(&temporary, location).map_err(|error| without_temporary(&temporary, error))
 }
 
-/// Writes and syncs `text` to a temporary file beside `location`, creating the
-/// directory it lies in, and returns the temporary's path.
 fn stage(
     location: &Path,
     text: &str,
@@ -642,9 +591,6 @@ fn stage(
     }
 }
 
-/// Creates the first free temporary name beside the file `name`, opening only a path
-/// that does not exist yet, so a leftover temporary or a link someone planted at the
-/// name is stepped past rather than written through.
 fn create_temporary(directory: &Path, name: &OsStr, mode: u32) -> io::Result<(PathBuf, fs::File)> {
     for attempt in 0..TEMPORARY_NAMES_MAX {
         let temporary = directory.join(temporary_name(name, attempt));
@@ -665,7 +611,6 @@ fn create_temporary(directory: &Path, name: &OsStr, mode: u32) -> io::Result<(Pa
     ))
 }
 
-/// `.NAME.splice` for the first attempt, then `.NAME.splice-1`, `.NAME.splice-2`, and on.
 fn temporary_name(name: &OsStr, attempt: usize) -> OsString {
     let mut temporary = OsString::from(".");
     temporary.push(name);
@@ -676,8 +621,6 @@ fn temporary_name(name: &OsStr, attempt: usize) -> OsString {
     temporary
 }
 
-/// `error` once the temporary it left behind is removed, or `error` naming the
-/// temporary when it cannot be.
 fn without_temporary(temporary: &Path, error: io::Error) -> io::Error {
     match fs::remove_file(temporary) {
         Ok(()) => error,

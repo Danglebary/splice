@@ -1,7 +1,3 @@
-//! The grammar's rules, each pinned by a script that obeys or breaks exactly one of
-//! them. Every case parses a literal script and asserts on the typed script or on the
-//! fault and the line it names, never on a message.
-
 use std::num::NonZeroUsize;
 
 use super::*;

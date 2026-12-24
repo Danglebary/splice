@@ -1,26 +1,15 @@
-//! Matching and splicing for one file, all of it pure.
-//!
-//! The file's text and its hunks go in, and the new text or every refusal comes out, so
-//! each matching rule is tested against a string. Every hunk matches against the text as
-//! it was before any hunk applied, which is what keeps a line number valid across a
-//! batch.
-
 use std::ops::Range;
 
 use crate::script::{BlockLine, Expectation, Hunk, Operation, Pattern};
 
-/// How many match lines a refusal names; the count beside them stays exact.
 pub const FOUND_LINES_SHOWN_MAX: usize = 10;
 
-/// One hunk that cannot apply as declared, named by its header's script line.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Refusal {
     pub hunk_line: usize,
     pub reason: Reason,
 }
 
-/// Every reason a file's hunks are refused. `NotText`, `TooLarge`, and `SameFileAs` are
-/// decided where the file is read; the rest are decided here.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Reason {
     Missing,
@@ -42,40 +31,30 @@ pub enum Reason {
         other_hunk_line: usize,
     },
     Unchanged,
-    /// A `final newline` hunk found the file already ending in one.
     FinalNewlinePresent,
-    /// The file's hunks together change only its missing final newline, which a file
-    /// keeps missing unless a `final newline` hunk adds it.
     OnlyAddsFinalNewline,
-    /// The file's hunks each change it, and together leave it as it was.
     CancelsOut,
 }
 
-/// The closest the file came to a hunk that matched nowhere, so the next attempt can be
-/// written from the file's own text.
 #[derive(Debug, PartialEq, Eq)]
 pub enum NearMiss {
-    /// The hunk's leading lines match from some line, and this is the first that does not.
     Differs {
         file_line: usize,
         expected: String,
         found: Option<String>,
     },
-    /// No line matches exactly, and this one matches the hunk's first line once
-    /// surrounding whitespace is ignored.
-    Whitespace { file_line: usize },
-    /// No line matches exactly or up to whitespace, and this one holds the hunk's first
-    /// line inside it, which an inline hunk matches.
-    Inside { file_line: usize },
-    /// The lines above the first elision match from this line, and the lines below it are
-    /// found nowhere after them.
-    AfterElision { file_line: usize },
-    /// This line holds the hunk's line followed by a carriage return, which a hunk line
-    /// cannot hold: a file that mixes CRLF and LF line endings keeps each `\r` as part of
-    /// its line.
-    CarriageReturn { file_line: usize },
-    /// The longest start of an inline hunk's text the file holds runs up to this line,
-    /// and `expected` and `found` are the two texts from where they part.
+    Whitespace {
+        file_line: usize,
+    },
+    Inside {
+        file_line: usize,
+    },
+    AfterElision {
+        file_line: usize,
+    },
+    CarriageReturn {
+        file_line: usize,
+    },
     Diverges {
         file_line: usize,
         expected: String,
@@ -83,16 +62,10 @@ pub enum NearMiss {
     },
 }
 
-/// The fewest characters a near miss by text alone rests on, as the start an inline hunk
-/// shares with the file or the hunk line found inside a file line: a shorter text occurs
-/// almost anywhere and points nowhere useful.
 const NEAR_MISS_PREFIX_CHARS_MIN: usize = 8;
 
-/// How many characters of each side a diverging near miss shows.
 const NEAR_MISS_SNIPPET_CHARS_MAX: usize = 40;
 
-/// Applies every hunk to `original`, or `None` for a file that does not exist.
-///
 /// # Errors
 ///
 /// Returns every refusal when any hunk cannot apply as declared, or when the hunks
@@ -164,7 +137,6 @@ pub fn plan(original: Option<&str>, hunks: &[Hunk]) -> Result<String, Vec<Refusa
     Ok(planned)
 }
 
-/// What one hunk adds to its file's plan.
 enum Contribution<'h> {
     Replacements(Vec<Replacement>),
     Appended(&'h [String]),
@@ -213,7 +185,6 @@ fn contribution<'h>(
     Ok(Contribution::Replacements(replacements))
 }
 
-/// A file's text split into lines, each line's terminator kept apart from its content.
 struct Document<'t> {
     text: &'t str,
     lines: Vec<LineSpan>,
@@ -227,7 +198,6 @@ struct LineSpan {
     end: usize,
 }
 
-/// A byte range of the original text and what replaces it.
 struct Replacement {
     range: Range<usize>,
     text: String,
@@ -238,7 +208,6 @@ struct Edit {
     replacement: Replacement,
 }
 
-/// A regex hunk's operation, borrowed from its script.
 struct Substitution<'o> {
     pattern: &'o Pattern,
     replacement: &'o [String],
@@ -246,8 +215,6 @@ struct Substitution<'o> {
 }
 
 impl<'t> Document<'t> {
-    /// A file is CRLF when every line ending in it is CRLF; a file mixing the two is LF,
-    /// its carriage returns kept as content, so each line is written back as it was.
     fn new(text: &'t str) -> Self {
         let bytes = text.as_bytes();
         let mut lines = Vec::new();
@@ -306,8 +273,6 @@ impl<'t> Document<'t> {
         self.lines.len()
     }
 
-    /// The one-based number of the line holding `byte`; the end of the text counts as
-    /// the last line.
     fn line_number_of_byte(&self, byte: usize) -> usize {
         assert!(byte <= self.text.len(), "a match starts inside the text");
         let index = self.lines.partition_point(|span| span.end <= byte);
@@ -377,8 +342,6 @@ fn unchanged(text: &str, replacements: &[Replacement]) -> bool {
         .all(|replacement| text.get(replacement.range.clone()) == Some(replacement.text.as_str()))
 }
 
-/// Edits arrive sorted by where they start; an edit starting inside the one before it
-/// claims text that edit already claimed.
 fn overlaps(edits: &[Edit]) -> Vec<Refusal> {
     let mut refusals = Vec::new();
     for pair in edits.windows(2) {
@@ -428,8 +391,6 @@ fn assemble(document: &Document<'_>, edits: &[Edit], appended: &[&str]) -> Strin
     output
 }
 
-/// The spliced text with its end as the hunks declare: a file lacking a final newline
-/// keeps lacking one unless a `final newline` hunk adds it.
 fn end_as_declared(document: &Document<'_>, spliced: String, final_newline: bool) -> String {
     let mut output = spliced;
     if final_newline {
@@ -445,7 +406,6 @@ fn end_as_declared(document: &Document<'_>, spliced: String, final_newline: bool
     output
 }
 
-/// The block's matched lines, split at each elision.
 fn segments(block: &[BlockLine]) -> Vec<Vec<&str>> {
     let mut segments: Vec<Vec<&str>> = vec![Vec::new()];
     for line in block {
@@ -474,18 +434,12 @@ fn segment_at(document: &Document<'_>, segment: &[&str], start: usize) -> bool {
         .all(|(position, expected)| document.content(offset(start, position)) == Some(*expected))
 }
 
-/// The last search for one segment below an elision: the line it began at, and the
-/// first line at or after it where the segment matches.
 #[derive(Clone, Copy)]
 struct Search {
     from: usize,
     found: Option<usize>,
 }
 
-/// Matches a block from one start after another, in ascending order. The line each
-/// segment below an elision is searched from then never moves back, so a segment's last
-/// search answers the next one whenever the line it found lies at or past the new
-/// starting line, and each segment's scan crosses the file once.
 struct BlockMatcher<'m, 't> {
     document: &'m Document<'t>,
     segments: &'m [Vec<&'m str>],
@@ -502,8 +456,6 @@ impl<'m, 't> BlockMatcher<'m, 't> {
         }
     }
 
-    /// The line ranges of each segment when the block matches from `start`; each elision
-    /// ends at the first line its next segment matches from.
     fn match_at(&mut self, start: usize) -> Option<Vec<Range<usize>>> {
         let segments = self.segments;
         let Some((leading, following)) = segments.split_first() else {
@@ -525,7 +477,6 @@ impl<'m, 't> BlockMatcher<'m, 't> {
         Some(ranges)
     }
 
-    /// The first line at or after `position` where the segment at `index` matches.
     fn first_from(&mut self, index: usize, position: usize) -> Option<usize> {
         let Some(last) = self.searches.get_mut(index) else {
             unreachable!("a search is kept for every segment");
@@ -554,7 +505,6 @@ impl<'m, 't> BlockMatcher<'m, 't> {
     }
 }
 
-/// Picks the matches an expectation declares, each paired with its one-based line.
 fn choose<T>(
     matches: Vec<(usize, T)>,
     expectation: Expectation,
@@ -718,9 +668,6 @@ fn regex_edits(
     })
 }
 
-/// Every occurrence of the joined text. A hunk declared `all` takes them left to right
-/// without overlap; any other counts overlapping occurrences too, so text that matches
-/// twice within one span is refused as ambiguous.
 fn inline_edits(
     document: &Document<'_>,
     old: &[String],
@@ -766,8 +713,6 @@ fn inline_edits(
     })
 }
 
-/// The longest start of `pattern` the file holds, found by halving: a start that occurs
-/// means every shorter start occurs too.
 fn inline_near_miss(document: &Document<'_>, pattern: &str) -> Option<NearMiss> {
     let ends: Vec<usize> = pattern
         .char_indices()
@@ -879,7 +824,6 @@ fn near_miss(document: &Document<'_>, segments: &[Vec<&str>]) -> Option<NearMiss
     })
 }
 
-/// Whether a file line's `content` is `expected` followed by a carriage return.
 fn carriage_return_after(content: Option<&str>, expected: &str) -> bool {
     content.and_then(|text| text.strip_suffix('\r')) == Some(expected)
 }
