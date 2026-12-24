@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
-use splice::exit_code;
+use splice_cli::exit_code;
 
 const BINARY: &str = env!("CARGO_BIN_EXE_splice");
 const SCRATCH_DIRECTORY: &str = env!("CARGO_TARGET_TMPDIR");
