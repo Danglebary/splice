@@ -1,7 +1,3 @@
-//! The binary end to end, against real files in a scratch directory per case: what it
-//! writes, what it leaves alone, what it prints, and the exit code an agent's `&&` chain
-//! turns on. The pure rules are tested in the library; these cases cover the wiring.
-
 use std::fs;
 use std::num::NonZeroUsize;
 use std::os::unix::fs::PermissionsExt;
@@ -22,7 +18,6 @@ mod support {
 
     static NEXT_DIRECTORY: AtomicUsize = AtomicUsize::new(0);
 
-    /// A directory of its own for one case, removed when the case ends.
     pub struct Scratch {
         pub root: PathBuf,
     }
@@ -54,7 +49,6 @@ mod support {
             fs::create_dir(self.root.join(name)).unwrap();
         }
 
-        /// Makes the directory `name` refuse new files, so a write beside a file in it fails.
         pub fn lock(&self, name: &str) {
             let directory = self.root.join(name);
             fs::set_permissions(&directory, Permissions::from_mode(0o555)).unwrap();
@@ -64,7 +58,6 @@ mod support {
             );
         }
 
-        /// Lets the directory `name` take new files again, so the scratch can be removed.
         pub fn unlock(&self, name: &str) {
             let directory = self.root.join(name);
             fs::set_permissions(&directory, Permissions::from_mode(0o755)).unwrap();
@@ -365,7 +358,6 @@ mod given_a_script_naming_a_file_that_cannot_be_written {
 mod given_a_temporary_name_already_taken {
     use super::*;
 
-    /// As many names beside a file as splice tries for a temporary.
     const TEMPORARY_NAMES_MAX: usize = 16;
 
     #[test]

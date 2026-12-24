@@ -1,6 +1,3 @@
-//! The command line's grammar, each row an argument list and the command or fault it
-//! parses to.
-
 use super::*;
 
 fn parsed(words: &[&str]) -> Result<Command, UsageFault> {

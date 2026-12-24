@@ -1,11 +1,3 @@
-//! What one call to the built binary costs from spawn to exit, which is the cost an
-//! agent pays per call: the hook judging a Bash command, and an edit read, planned, and
-//! written with its fsync. Each case spawns the binary cargo builds for this bench,
-//! writes to its stdin what its caller would, and waits for it to exit; `--version`
-//! reads nothing and stands as the floor every call pays to start a process. Each case
-//! checks its exit code before it is timed, and the edit case writes its file back
-//! outside the timed routine before every run.
-
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -22,7 +14,6 @@ const SAMPLE_COUNT: usize = 50;
 const WARM_UP_SECONDS: u64 = 1;
 const MEASUREMENT_SECONDS: u64 = 3;
 
-/// One call: the arguments, what its caller writes to stdin, and the code it exits with.
 struct Call {
     name: &'static str,
     arguments: &'static [&'static str],
@@ -106,11 +97,7 @@ fn edit_by_length(criterion: &mut Criterion) {
     group.finish();
 }
 
-/// Spawns the binary with `arguments`, writes `input` to its stdin, and returns the code
-/// it exits with, or `None` when a signal ends it.
 fn exit_code_of(arguments: &[&str], input: &str) -> Option<i32> {
-    // The child runs under the C library's default allocator settings, as an agent's call
-    // does, whatever thresholds this bench process runs under.
     let spawned = Command::new(BINARY)
         .args(arguments)
         .env_remove("GLIBC_TUNABLES")
@@ -142,7 +129,6 @@ fn write_scratch(path: &Path, text: &str) {
     }
 }
 
-/// `line_count` lines, each `line` and its index, so every line is distinct.
 fn numbered_lines(line_count: usize) -> String {
     assert!(line_count > 1, "the edited line lies inside the file");
     let mut text = String::new();

@@ -24,7 +24,7 @@ The lint table denies `unwrap`, `expect`, `panic!`, indexing, slicing, string sl
 
 ## Tests
 
-A test is a function named `when_<operation>_then_<result>` in a module named `given_<input>`, and each test file opens with its goal and method as a `//!` comment. Each case asserts on a returned value, a refusal's reason, or a file's contents; the `report` tests read messages because a message is what that module produces.
+A test is a function named `when_<operation>_then_<result>` in a module named `given_<input>`. Each case asserts on a returned value, a refusal's reason, or a file's contents; the `report` tests read messages because a message is what that module produces.
 
 `tests/documents.rs` holds the plugin manifest's version equal to the crate's and parses every script example in the skill, so the skill cannot drift from the grammar.
 
