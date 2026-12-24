@@ -1,0 +1,14 @@
+[package]
+name = "splice-files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Reads a set of text files and replaces them with new text, all of them or none, able to put every one back"
+license.workspace = true
+repository.workspace = true
+
+[lib]
+bench = false
+
+[lints]
+workspace = true

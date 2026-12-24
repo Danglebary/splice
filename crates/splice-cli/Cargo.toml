@@ -12,6 +12,7 @@ regex.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true
 splice.workspace = true
+splice-files.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true

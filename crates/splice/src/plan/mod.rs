@@ -1,8 +1,33 @@
+use std::collections::BTreeMap;
 use std::ops::Range;
 
-use crate::script::{BlockLine, Expectation, Hunk, Operation, Pattern};
+use crate::diff;
+use crate::script::{BlockLine, Expectation, Hunk, Operation, Pattern, Script};
 
 pub const FOUND_LINES_SHOWN_MAX: usize = 10;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Plan {
+    files: Vec<PlannedFile>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct PlannedFile {
+    path: String,
+    original: Option<String>,
+    planned: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct PlanError {
+    pub refusals: Vec<FileRefusal>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct FileRefusal {
+    pub path: String,
+    pub refusal: Refusal,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Refusal {
@@ -14,13 +39,6 @@ pub struct Refusal {
 pub enum Reason {
     Missing,
     Exists,
-    NotText,
-    TooLarge {
-        bytes: u64,
-    },
-    SameFileAs {
-        path: String,
-    },
     Count {
         expected: Expectation,
         found: usize,
@@ -65,6 +83,66 @@ pub enum NearMiss {
 const NEAR_MISS_PREFIX_CHARS_MIN: usize = 8;
 
 const NEAR_MISS_SNIPPET_CHARS_MAX: usize = 40;
+
+impl Script {
+    /// # Errors
+    ///
+    /// Returns every refusal of every file beside its path, in the script's order, when
+    /// any hunk cannot apply as declared; no file is planned then.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `texts` lacks a path the script names, or a section holds no hunk,
+    /// which no parsed script does.
+    pub fn plan(&self, texts: &BTreeMap<&str, Option<&str>>) -> Result<Plan, PlanError> {
+        let mut files: Vec<PlannedFile> = Vec::new();
+        let mut refusals: Vec<FileRefusal> = Vec::new();
+        for section in &self.sections {
+            for path in &section.paths {
+                let Some(original) = texts.get(path.as_str()) else {
+                    unreachable!("no text is given for {path}, which the script names");
+                };
+                match plan(*original, &section.hunks) {
+                    Ok(planned) => files.push(PlannedFile {
+                        path: path.clone(),
+                        original: original.map(str::to_owned),
+                        planned,
+                    }),
+                    Err(refused) => {
+                        let beside_path = refused.into_iter().map(|refusal| FileRefusal {
+                            path: path.clone(),
+                            refusal,
+                        });
+                        refusals.extend(beside_path);
+                    }
+                }
+            }
+        }
+        if refusals.is_empty() {
+            Ok(Plan { files })
+        } else {
+            Err(PlanError { refusals })
+        }
+    }
+}
+
+impl Plan {
+    #[must_use]
+    pub fn texts(&self) -> BTreeMap<&str, &str> {
+        self.files
+            .iter()
+            .map(|file| (file.path.as_str(), file.planned.as_str()))
+            .collect()
+    }
+
+    #[must_use]
+    pub fn diff(&self) -> String {
+        self.files
+            .iter()
+            .map(|file| diff::unified(&file.path, file.original.as_deref(), &file.planned))
+            .collect()
+    }
+}
 
 /// # Errors
 ///
