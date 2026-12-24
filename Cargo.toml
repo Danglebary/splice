@@ -1,56 +1,34 @@
-[package]
-name = "splice"
+[workspace]
+members = ["crates/splice", "crates/splice-cli"]
+resolver = "3"
+
+[workspace.package]
 version = "0.5.0"
 edition = "2024"
 # The least compiler the crate is built with, the stable release `rust-toolchain.toml`
 # pins rather than the floor a dependency declares.
 rust-version = "1.99"
-description = "Applies a script of literal, count-checked edits to text files, all of them or none, quiet on success"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Danglebary/splice"
 
-[dependencies]
+# Criterion's default features add rayon and plotters, which parallelize its analysis
+# and draw its charts; the benches read neither, so only its cargo harness is taken.
+[workspace.dependencies]
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 regex = "1.13.1"
 serde_json = "1.0.151"
 signal-hook = "0.4.5"
 similar = "3.2.0"
+splice = { path = "crates/splice" }
 
-# Criterion's default features add rayon and plotters, which parallelize its analysis
-# and draw its charts; the benches read neither, so only its cargo harness is taken.
-[dev-dependencies]
-criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
-
-# The library's and the binary's unit tests run under libtest, which refuses criterion's
-# options such as `--save-baseline`; with `bench` off for both, `cargo bench` runs the
-# criterion benches alone and hands those options to them.
-[lib]
-bench = false
-
-[[bin]]
-name = "splice"
-path = "src/main.rs"
-bench = false
-
-[[bench]]
-name = "plan"
-harness = false
-
-[[bench]]
-name = "guard"
-harness = false
-
-[[bench]]
-name = "process"
-harness = false
-
-[lints.rust]
+[workspace.lints.rust]
 unsafe_code = "forbid"
 
 # A programmer error crashes, and it crashes through `assert!` or `unreachable!` with
 # a message at the site, so a failure names what it found rather than where it fell:
 # `unwrap`, `expect`, and a bare `panic!` are denied, and so are the implicit panics of
 # indexing, slicing, and arithmetic, which carry no message.
-[lints.clippy]
+[workspace.lints.clippy]
 pedantic = { level = "deny", priority = -1 }
 nursery = { level = "deny", priority = -1 }
 unwrap_used = "deny"

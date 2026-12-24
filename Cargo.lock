@@ -387,8 +387,18 @@ dependencies = [
  "criterion",
  "regex",
  "serde_json",
- "signal-hook",
  "similar",
+]
+
+[[package]]
+name = "splice-cli"
+version = "0.5.0"
+dependencies = [
+ "criterion",
+ "regex",
+ "serde_json",
+ "signal-hook",
+ "splice",
 ]
 
 [[package]]

@@ -2,7 +2,7 @@ use std::hint::black_box;
 use std::time::Duration;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use splice::guard::{Offense, Verdict, verdict};
+use splice_cli::guard::{Offense, Verdict, verdict};
 
 const HEREDOC_LINE_COUNTS: [usize; 3] = [100, 1_000, 10_000];
 const SAMPLE_COUNT: usize = 50;

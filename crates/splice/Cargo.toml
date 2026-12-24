@@ -1,0 +1,29 @@
+[package]
+name = "splice"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Parses a script of literal, count-checked edits and plans them against text, without IO"
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+regex.workspace = true
+serde_json.workspace = true
+similar.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+
+# The library's unit tests run under libtest, which refuses criterion's options such as
+# `--save-baseline`; with `bench` off, `cargo bench` runs the criterion benches alone and
+# hands those options to them.
+[lib]
+bench = false
+
+[[bench]]
+name = "plan"
+harness = false
+
+[lints]
+workspace = true

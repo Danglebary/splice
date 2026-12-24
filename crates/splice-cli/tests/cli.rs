@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use splice::report::{self, Landed};
+use splice_cli::report::{self, Landed};
 use support::{Scratch, stderr, stdout};
 
 #[cfg(test)]
@@ -529,7 +529,8 @@ mod given_the_try_subcommand {
             "=== a.txt\n@@\n-x\n+y\n",
         );
 
-        let interrupted = i32::from(splice::exit_code::SIGNAL_BASE) + signal_hook::consts::SIGINT;
+        let interrupted =
+            i32::from(splice_cli::exit_code::SIGNAL_BASE) + signal_hook::consts::SIGINT;
         assert_eq!(output.status.code(), Some(interrupted));
     }
 }
