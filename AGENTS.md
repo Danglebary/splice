@@ -40,7 +40,7 @@ The lint table denies `unwrap`, `expect`, `panic!`, indexing, slicing, string sl
 
 A test is a function named `when_<operation>_then_<result>` in a module named `given_<input>`. Each case asserts on a returned value, a refusal's reason, or a file's contents; the `error_text` and `report` tests read messages because a message is what those modules produce.
 
-`crates/splice-cli/tests/documents.rs` holds the plugin manifest's version equal to the workspace's and parses every script example in the skill, so the skill cannot drift from the grammar.
+`crates/splice-cli/tests/documents.rs` holds the plugin manifest's version equal to the workspace's and parses every script example in the skill, so the skill cannot drift from the grammar. The Rust in `README.md` compiles as a doctest of `splice_cli`, so a block there that is not Rust names its language.
 
 The hook's verdict was checked against every Bash command in this machine's Claude Code transcripts; when `guard` changes, rerun that check rather than trusting the unit rows alone: feed each command through `splice guard` as hook JSON and read what it blocks.
 
