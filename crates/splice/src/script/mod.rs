@@ -9,6 +9,12 @@ pub struct Script {
 }
 
 impl Script {
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        self.sections
+            .iter()
+            .flat_map(|section| section.paths.iter().map(String::as_str))
+    }
+
     /// # Panics
     ///
     /// Panics when a section holds no hunk, which no parsed script does.

@@ -1,0 +1,68 @@
+use std::io;
+use std::path::PathBuf;
+
+use crate::Written;
+
+#[derive(Debug)]
+pub enum ReadFailure {
+    Refused(Vec<Refusal>),
+    Unreadable(FileFailure),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub path: String,
+    pub reason: Reason,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Reason {
+    NotText,
+    TooLarge { bytes: u64 },
+    SameFileAs { path: String },
+}
+
+#[derive(Debug)]
+pub enum WriteFailure {
+    NotWritten(NotWritten),
+    NotVerified {
+        written: Written,
+        fault: ReadBackFault,
+    },
+}
+
+#[derive(Debug)]
+pub struct NotWritten {
+    pub failed: FileFailure,
+    pub temporaries: Vec<FileFailure>,
+    pub unrestored: Vec<FileFailure>,
+    pub directories: Vec<FileFailure>,
+}
+
+#[derive(Debug)]
+pub enum ReadBackFault {
+    Differs { path: String },
+    Unreadable(FileFailure),
+}
+
+#[derive(Debug)]
+pub struct RestoreFailure {
+    pub files: Vec<FileFailure>,
+    pub directories: Vec<FileFailure>,
+}
+
+#[derive(Debug)]
+pub struct FileFailure {
+    pub path: PathBuf,
+    pub action: Action,
+    pub error: io::Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Read,
+    Write,
+    Restore,
+    RemoveTemporary,
+    RemoveDirectory,
+}

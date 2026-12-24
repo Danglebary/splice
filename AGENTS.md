@@ -18,13 +18,17 @@ CI also builds the flake's package on Linux. It compiles from the file set `flak
 
 ## Shape
 
-The repository is a cargo workspace of two packages. The root `Cargo.toml` holds what they share: the version, the dependencies, the lint table, and the profiles.
+The repository is a cargo workspace of three packages. The root `Cargo.toml` holds what they share: the version, the dependencies, the lint table, and the profiles.
 
-`crates/splice` is the library `splice`, which does no IO: the script grammar (`script`), matching and splicing one file's text (`plan`), the diff (`diff`), and the text of a `ScriptError` and a `Refusal`, their `Display` (`error_text`). That text carries no `splice: ` prefix, no path, and no trailing newline.
+`crates/splice` is the library `splice`, which does no IO: the script grammar (`script`), matching and splicing one file's text and planning a whole script over a map from each path to its text (`plan`), the diff (`diff`), and the text of its errors, their `Display` (`error_text`).
 
-`crates/splice-cli` is the program: the library `splice_cli`, which its tests and benches import, and the binary `splice`. The library does no IO: the argument grammar (`cli`), the hook's verdict (`guard`), the messages the program prints (`report`), which wrap the text of `splice`'s errors, and the exit codes (`exit_code`). `src/main.rs` is the shell: it reads the script and the files, writes atomically, runs the command under `try`, and maps outcomes to exit codes.
+`crates/splice-files` is the library `splice_files`, on the standard library alone: `read` takes paths and returns a `Snapshot` or what stopped it, `Snapshot::write` replaces every file or none and reads each back, and `Written::restore` puts every file back. It prints nothing, reads no environment, and picks no exit code; each failure is a type a caller matches on, its `Display` in `error_text`.
 
-A new decision goes in a library with a unit test; `main.rs` holds wiring, which `crates/splice-cli/tests/cli.rs` covers against real files.
+`splice` and `splice-files` know nothing of each other: only paths and text pass between them, through the program using both. The text of either's errors carries no `splice: ` prefix and no trailing newline.
+
+`crates/splice-cli` is the program: the library `splice_cli`, which its tests and benches import, and the binary `splice`. The library does no IO: the argument grammar (`cli`), the hook's verdict (`guard`), the messages the program prints (`report`), which wrap the text of both libraries' errors, and the exit codes with the mapping from a command's end to one (`exit_code`). `src/main.rs` is the shell: it reads the script, hands the paths and texts between the two libraries, prints, runs the command under `try`, and picks the exit code.
+
+A new decision goes in a library with a unit test; `main.rs` holds wiring, which `crates/splice-cli/tests/cli.rs` covers against real files, as `crates/splice-files/tests/files.rs` covers `splice_files`.
 
 The lint table denies `unwrap`, `expect`, `panic!`, indexing, slicing, string slicing, `as` casts, and unchecked arithmetic. A programmer error crashes through `assert!` or `unreachable!` with a message; arithmetic goes through `checked_*` with a `let ... else { unreachable!(..) }`, and slicing through `.get(..)`.
 

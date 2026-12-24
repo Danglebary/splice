@@ -1,24 +1,112 @@
+use std::io;
 use std::num::NonZeroUsize;
+use std::path::PathBuf;
 
-use splice::plan::Reason;
+use splice::plan::{self, FileRefusal};
 use splice::script::Fault;
+use splice_files::Action;
 
 use super::*;
 
-mod given_a_refusal {
+fn failure(path: &str, action: Action) -> FileFailure {
+    FileFailure {
+        path: PathBuf::from(path),
+        action,
+        error: io::Error::other("cause"),
+    }
+}
+
+mod given_a_refused_hunk {
     use super::*;
 
     #[test]
     fn when_rendered_then_it_names_the_file_under_the_splice_prefix_and_ends_its_line() {
-        let refusal = Refusal {
+        let refusal = plan::Refusal {
             hunk_line: 7,
-            reason: Reason::Missing,
+            reason: plan::Reason::Missing,
+        };
+        let error = PlanError {
+            refusals: vec![FileRefusal {
+                path: "src/lib.rs".to_owned(),
+                refusal,
+            }],
         };
 
-        let message = super::refusal("src/lib.rs", &refusal);
+        let message = plan_error(&error);
 
         assert!(message.starts_with("splice: src/lib.rs: hunk at script line 7: "));
         assert!(message.ends_with('\n'));
+    }
+}
+
+mod given_files_refused_at_reading {
+    use super::*;
+
+    #[test]
+    fn when_rendered_then_each_line_names_its_file_and_the_last_says_nothing_was_written() {
+        let refusals = [
+            ("a", Reason::NotText),
+            ("b", Reason::TooLarge { bytes: 9 }),
+            (
+                "c",
+                Reason::SameFileAs {
+                    path: "d".to_owned(),
+                },
+            ),
+        ]
+        .map(|(path, reason)| Refusal {
+            path: path.to_owned(),
+            reason,
+        });
+
+        let message = read_failure(&ReadFailure::Refused(refusals.into()));
+
+        assert_eq!(
+            message,
+            "splice: a: the file is not UTF-8 text\n\
+             splice: b: the file holds 9 bytes, past the limit splice reads\n\
+             splice: c: this path names the same file as `d`; give each file one section\n\
+             splice: nothing written\n"
+        );
+    }
+}
+
+mod given_a_write_that_failed {
+    use super::*;
+
+    fn undone(unrestored: Vec<FileFailure>) -> WriteFailure {
+        WriteFailure::NotWritten(NotWritten {
+            failed: failure("a", Action::Write),
+            temporaries: vec![failure(".a.splice", Action::RemoveTemporary)],
+            unrestored,
+            directories: vec![failure("made", Action::RemoveDirectory)],
+        })
+    }
+
+    #[test]
+    fn when_rendered_with_every_file_put_back_then_it_says_nothing_was_written() {
+        let message = write_failure(&undone(Vec::new()));
+
+        assert_eq!(
+            message,
+            "splice: a: could not write: cause\n\
+             splice: .a.splice: could not remove this temporary file: cause\n\
+             splice: nothing written\n\
+             splice: made: could not remove this directory splice made: cause\n"
+        );
+    }
+
+    #[test]
+    fn when_rendered_with_a_file_left_changed_then_it_names_the_file_in_place_of_that() {
+        let message = write_failure(&undone(vec![failure("b", Action::Restore)]));
+
+        assert_eq!(
+            message,
+            "splice: a: could not write: cause\n\
+             splice: .a.splice: could not remove this temporary file: cause\n\
+             splice: b: could not restore the original, and the edit is still applied: cause\n\
+             splice: made: could not remove this directory splice made: cause\n"
+        );
     }
 }
 
