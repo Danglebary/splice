@@ -129,20 +129,25 @@ fn run_try(options: &Options, expect_failure: bool, program: &[String]) -> u8 {
 }
 
 fn abandon(failure: WriteFailure) -> u8 {
-    eprint!("{}", report::write_failure(&failure));
-    let code = write_failure_code(&failure);
     match failure {
-        WriteFailure::Stale(_) | WriteFailure::NotWritten(_) => code,
-        WriteFailure::NotVerified { written, .. } => match restore(written) {
-            Ok(()) => code,
-            Err(restore_code) => restore_code,
-        },
+        WriteFailure::Stale { .. } | WriteFailure::NotWritten(_) => {
+            eprint!("{}", report::write_failure(&failure));
+            write_failure_code(&failure)
+        }
+        WriteFailure::NotVerified { written, fault } => {
+            let restored = written.restore();
+            eprint!("{}", report::read_back_fault(&fault));
+            if let Err(failure) = restored {
+                eprint!("{}", report::restore_failure(&failure));
+            }
+            exit_code::IO
+        }
     }
 }
 
 const fn write_failure_code(failure: &WriteFailure) -> u8 {
     match failure {
-        WriteFailure::Stale(_) => exit_code::REFUSED,
+        WriteFailure::Stale { .. } => exit_code::REFUSED,
         WriteFailure::NotWritten(_) | WriteFailure::NotVerified { .. } => exit_code::IO,
     }
 }

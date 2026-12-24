@@ -71,34 +71,82 @@ impl Root {
     }
 }
 
-pub fn resolve(given: &Path) -> io::Result<PathBuf> {
-    assert!(given.is_absolute(), "a path is resolved from a root");
-    match fs::canonicalize(given) {
-        Ok(location) => Ok(location),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => resolve_missing(given),
-        Err(error) => Err(error),
-    }
+#[derive(Debug)]
+pub struct Unresolved {
+    pub reached: PathBuf,
+    pub error: io::Error,
 }
 
-fn resolve_missing(given: &Path) -> io::Result<PathBuf> {
-    if names_directory(given) {
-        return Err(io::Error::from(io::ErrorKind::NotADirectory));
+pub fn resolve(given: &Path) -> Result<PathBuf, Unresolved> {
+    assert!(given.is_absolute(), "a path is resolved from a root");
+    let error = match fs::canonicalize(given) {
+        Ok(location) => return Ok(location),
+        Err(error) => error,
+    };
+    let walked = resolve_missing(given);
+    if error.kind() != io::ErrorKind::NotFound {
+        return Err(unresolved(walked, error));
     }
+    if names_directory(given) {
+        return Err(unresolved(walked, io::ErrorKind::NotADirectory.into()));
+    }
+    walked
+}
+
+fn unresolved(walked: Result<PathBuf, Unresolved>, error: io::Error) -> Unresolved {
+    let reached = match walked {
+        Ok(location) => location,
+        Err(partial) => partial.reached,
+    };
+    Unresolved { reached, error }
+}
+
+fn resolve_missing(given: &Path) -> Result<PathBuf, Unresolved> {
     let mut location = PathBuf::new();
     for component in given.components() {
         if component == Component::ParentDir {
             location.pop();
             continue;
         }
-        location.push(component);
-        match fs::canonicalize(&location) {
+        let next = location.join(component);
+        match fs::canonicalize(&next) {
             Ok(existing) => location = existing,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => location = next,
+            Err(error) => {
+                return Err(Unresolved {
+                    reached: location,
+                    error,
+                });
+            }
         }
     }
     assert!(location.is_absolute(), "a resolved location is absolute");
     Ok(location)
+}
+
+pub fn leads_to(given: &Path, location: &Path) -> io::Result<bool> {
+    match resolve(given) {
+        Ok(resolved) if resolved == location => Ok(!is_symbolic_link(location)?),
+        Ok(_) => Ok(false),
+        Err(unresolved) if unresolved.error.kind() == io::ErrorKind::NotADirectory => Ok(false),
+        Err(unresolved) => Err(unresolved.error),
+    }
+}
+
+pub fn is_symbolic_link(location: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(location) {
+        Ok(metadata) => Ok(metadata.is_symlink()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+pub fn require_unmoved(location: &Path) -> io::Result<()> {
+    if leads_to(location, location)? {
+        Ok(())
+    } else {
+        Err(io::Error::other("the path leads to another place now"))
+    }
 }
 
 fn names_directory(path: &Path) -> bool {

@@ -1,9 +1,10 @@
-use std::fs::{self, File};
-use std::io::{self, ErrorKind, Read};
+use std::fs;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-use crate::root::resolve;
-use crate::{Action, FILE_BYTES_MAX, FileFailure, StaleFile, StaleReason, Target};
+use crate::contents::holds;
+use crate::root::leads_to;
+use crate::{Action, FileFailure, Original, StaleFile, StaleReason, Target};
 
 pub fn stale_files(targets: &[Target]) -> Result<Vec<StaleFile>, FileFailure> {
     let mut stale = Vec::new();
@@ -27,42 +28,37 @@ pub fn stale_files(targets: &[Target]) -> Result<Vec<StaleFile>, FileFailure> {
 }
 
 fn stale_reason(target: &Target) -> io::Result<Option<StaleReason>> {
-    if location_moved(target)? {
+    if !leads_to(&target.given, &target.location)? {
         return Ok(Some(StaleReason::LocationMoved));
     }
-    let current = match &target.original {
-        Some(original) => holds(&target.location, original)?,
-        None => !fs::exists(&target.location)?,
-    };
-    if current {
+    match &target.original {
+        Some(original) => match change_since(&target.location, original) {
+            Err(error) if names_no_file(&error) => Ok(Some(StaleReason::TextChanged)),
+            compared => compared,
+        },
+        None if fs::exists(&target.location)? => Ok(Some(StaleReason::TextChanged)),
+        None => Ok(None),
+    }
+}
+
+fn change_since(location: &Path, original: &Original) -> io::Result<Option<StaleReason>> {
+    let metadata = fs::metadata(location)?;
+    if !metadata.is_file() {
+        return Ok(Some(StaleReason::TextChanged));
+    }
+    if metadata.permissions() != original.permissions {
+        return Ok(Some(StaleReason::PermissionsChanged));
+    }
+    if holds(location, &original.text)? {
         Ok(None)
     } else {
         Ok(Some(StaleReason::TextChanged))
     }
 }
 
-fn location_moved(target: &Target) -> io::Result<bool> {
-    match resolve(&target.given) {
-        Ok(location) => Ok(location != target.location),
-        Err(error) if error.kind() == ErrorKind::NotADirectory => Ok(true),
-        Err(error) => Err(error),
-    }
-}
-
-fn holds(location: &Path, original: &str) -> io::Result<bool> {
-    match read_bounded(location) {
-        Ok(bytes) => Ok(bytes == original.as_bytes()),
-        Err(error) => match error.kind() {
-            ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::IsADirectory => Ok(false),
-            _ => Err(error),
-        },
-    }
-}
-
-fn read_bounded(location: &Path) -> io::Result<Vec<u8>> {
-    let file = File::open(location)?;
-    let mut bytes = Vec::new();
-    file.take(FILE_BYTES_MAX.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    Ok(bytes)
+fn names_no_file(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::IsADirectory
+    )
 }

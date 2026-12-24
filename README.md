@@ -61,7 +61,7 @@ The hook runs `splice guard` before every Bash call. Without the binary on `PATH
 | Code | Meaning |
 | --- | --- |
 | 0 | every file written |
-| 1 | a hunk did not match as declared, or a file changed while splice ran; nothing written |
+| 1 | a hunk did not match as declared, a path is no file splice edits, or a file changed while splice ran; nothing written |
 | 2 | the script or the arguments are malformed; nothing written |
 | 3 | reading or writing a file failed; stderr names any file left changed |
 

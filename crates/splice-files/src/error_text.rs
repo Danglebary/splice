@@ -3,7 +3,7 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::{
     Action, FileFailure, NotWritten, ReadBackFault, ReadFailure, Reason, Refusal, RestoreFailure,
-    StaleFile, StaleReason, WriteFailure,
+    SNAPSHOT_BYTES_MAX, StaleFile, StaleReason, WriteFailure,
 };
 
 impl Error for ReadFailure {}
@@ -24,13 +24,26 @@ impl Display for Refusal {
         write!(formatter, "{}: ", self.path)?;
         match &self.reason {
             Reason::NotText => write!(formatter, "the file is not UTF-8 text"),
+            Reason::NotRegular => write!(formatter, "the path names something other than a file"),
+            Reason::DanglingLink => write!(
+                formatter,
+                "the path is a symbolic link to a file that does not exist"
+            ),
             Reason::TooLarge { bytes } => write!(
                 formatter,
                 "the file holds {bytes} bytes, past the limit splice reads"
             ),
+            Reason::PastSnapshotLimit { bytes } => write!(
+                formatter,
+                "the file holds {bytes} bytes, which takes the files read together past the {SNAPSHOT_BYTES_MAX} bytes splice holds"
+            ),
             Reason::SameFileAs { path } => {
                 write!(formatter, "this path names the same file as `{path}`")
             }
+            Reason::NestedWith { path } => write!(
+                formatter,
+                "this path and `{path}` cannot both be files, since one lies inside the other"
+            ),
             Reason::OutsideRoot => write!(
                 formatter,
                 "the file lies outside the directory edits are confined to"
@@ -44,9 +57,25 @@ impl Error for WriteFailure {}
 impl Display for WriteFailure {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Stale(files) => write_lines(formatter, files),
+            Self::Stale {
+                files,
+                temporaries,
+                directories,
+            } => {
+                write_lines(formatter, files)?;
+                for failure in temporaries.iter().chain(directories) {
+                    write!(formatter, "\n{failure}")?;
+                }
+                Ok(())
+            }
             Self::NotWritten(undone) => write!(formatter, "{undone}"),
-            Self::NotVerified { fault, .. } => write!(formatter, "{fault}"),
+            Self::NotVerified { written, fault } => {
+                write!(formatter, "{fault}")?;
+                for path in written.paths() {
+                    write!(formatter, "\n{path}: the file stays as written")?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -58,6 +87,10 @@ impl Display for StaleFile {
         write!(formatter, "{}: ", self.path)?;
         match self.reason {
             StaleReason::TextChanged => write!(formatter, "the file changed after it was read"),
+            StaleReason::PermissionsChanged => write!(
+                formatter,
+                "the file's permissions changed after it was read"
+            ),
             StaleReason::LocationMoved => write!(
                 formatter,
                 "the path leads to another place than when it was read"
