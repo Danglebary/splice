@@ -1,7 +1,3 @@
-//! The files beside the code that state facts about it: the plugin manifest's version and
-//! the skill's script examples. Each case reads the file from the tree and holds it to the
-//! crate, so a release bump or a grammar change that leaves one behind fails here.
-
 #[cfg(test)]
 mod support {
     use std::path::Path;
@@ -11,9 +7,6 @@ mod support {
         std::fs::read_to_string(path).unwrap()
     }
 
-    /// The scripts in a Markdown file's fenced blocks: the heredoc body of a block that
-    /// runs splice, whatever else its opening line chains, or a whole block that opens
-    /// with `===` or `@@`, the latter given a file header so it parses alone.
     pub fn scripts(markdown: &str) -> Vec<String> {
         let mut scripts = Vec::new();
         for block in markdown.split("```").skip(1).step_by(2) {

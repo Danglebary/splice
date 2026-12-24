@@ -1,6 +1,3 @@
-//! The command line's grammar: the arguments in, the command to run or a usage fault out.
-
-/// What one invocation does.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Apply(Options),
@@ -14,7 +11,6 @@ pub enum Command {
     Version,
 }
 
-/// Flags shared by applying and trying a script.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Options {
     pub diff: bool,
@@ -22,7 +18,6 @@ pub struct Options {
     pub script: Option<String>,
 }
 
-/// Every way the arguments break the grammar.
 #[derive(Debug, PartialEq, Eq)]
 pub enum UsageFault {
     UnknownArgument(String),
@@ -32,8 +27,6 @@ pub enum UsageFault {
     ExpectFailureOutsideTry,
 }
 
-/// Parses the arguments after the program name.
-///
 /// # Errors
 ///
 /// Returns the first argument the grammar refuses.
@@ -72,7 +65,6 @@ fn parse_try(words: &[&str]) -> Result<Command, UsageFault> {
     })
 }
 
-/// The flags before `--`, and every word after it as the program to run.
 fn parse_flags(words: &[&str]) -> Result<(Options, bool, Vec<String>), UsageFault> {
     let mut options = Options::default();
     let mut expect_failure = false;
@@ -87,7 +79,6 @@ fn parse_flags(words: &[&str]) -> Result<(Options, bool, Vec<String>), UsageFaul
                 let Some((path, after_path)) = rest.split_first() else {
                     return Err(UsageFault::MissingValue((*first).to_owned()));
                 };
-                // `-` names stdin, as it does for most tools that take a file argument.
                 if *path == "-" {
                     options.script = None;
                 } else {

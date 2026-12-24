@@ -1,5 +1,3 @@
-//! The diff's header and change lines, read from the rendered text a reader sees.
-
 use super::*;
 
 mod given_a_changed_line {

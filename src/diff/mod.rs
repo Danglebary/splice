@@ -1,13 +1,7 @@
-//! The unified diff `--diff` and `--dry-run` print, in the form `git diff` prints.
-
 use similar::TextDiff;
 
-/// Lines of unchanged context around each change.
 const CONTEXT_LINES: usize = 3;
 
-/// The diff from `before` to `after` for `path`; `before` is `None` for a file being
-/// created, which the header names as `/dev/null`.
-///
 /// # Panics
 ///
 /// Panics when the texts differ and the diff renders empty, which `similar` never does.

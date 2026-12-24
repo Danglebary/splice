@@ -1,10 +1,3 @@
-//! How long the hook takes to judge one Bash command. One group times commands shaped
-//! like the ones agents run, some let through and some denied; the other times a heredoc
-//! at three lengths, its throughput counted in lines, so a lexer that scales worse than
-//! linearly loses lines per second as the heredoc grows. Each case first checks the
-//! verdict it declares, then times `verdict` alone on a command held in memory; starting
-//! the process and reading the hook's input stand outside what is timed.
-
 use std::hint::black_box;
 use std::time::Duration;
 
@@ -16,7 +9,6 @@ const SAMPLE_COUNT: usize = 50;
 const WARM_UP_SECONDS: u64 = 1;
 const MEASUREMENT_SECONDS: u64 = 2;
 
-/// A command and the verdict the hook gives it, named for its shape.
 struct Case {
     name: &'static str,
     command: &'static str,
@@ -90,7 +82,6 @@ fn verdict_by_heredoc_length(criterion: &mut Criterion) {
     group.finish();
 }
 
-/// A command writing a file through a heredoc whose body is `line_count` lines.
 fn heredoc(line_count: usize) -> String {
     assert!(line_count > 0, "a heredoc holds at least one line");
     let mut command = String::from("cat > notes.md <<'EOF'\n");

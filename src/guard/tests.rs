@@ -1,8 +1,3 @@
-//! The hook's verdict over commands shaped like the ones agents ran: each row is one
-//! Bash command and the verdict it must get. The blocked rows are the in-place editors
-//! and interpreter writes found in the transcripts; the allowed rows are reads, saved
-//! output, and text that only mentions an editor, which the verdict must never block.
-
 use super::*;
 
 fn verdict_of(command: &str) -> Verdict {
