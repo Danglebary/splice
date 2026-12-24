@@ -267,6 +267,37 @@ mod given_a_script_with_one_hunk_that_does_not_match {
     }
 }
 
+mod given_a_script_naming_a_file_that_cannot_be_read_as_text {
+    use super::*;
+
+    #[test]
+    fn when_applied_then_the_refusal_names_the_file_and_no_hunk_line() {
+        let scratch = Scratch::new();
+        fs::write(scratch.root.join("a.bin"), [0xff]).unwrap();
+
+        let output = scratch.run(&[], "=== a.bin\n@@\n-x\n+y\n");
+
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(
+            stderr(&output),
+            "splice: a.bin: the file is not UTF-8 text\nsplice: nothing written\n"
+        );
+    }
+
+    #[test]
+    fn when_applied_beside_a_hunk_that_does_not_match_then_the_file_alone_is_refused() {
+        let scratch = Scratch::new();
+        scratch.write("a.txt", "x\n");
+        fs::write(scratch.root.join("b.bin"), [0xff]).unwrap();
+
+        let output = scratch.run(&[], "=== a.txt\n@@\n-missing\n+y\n=== b.bin\n@@\n-x\n+y\n");
+
+        assert_eq!(output.status.code(), Some(1));
+        assert!(stderr(&output).contains("b.bin"));
+        assert!(!stderr(&output).contains("a.txt"));
+    }
+}
+
 mod given_a_script_path_that_does_not_exist {
     use super::*;
 
@@ -510,6 +541,21 @@ mod given_the_try_subcommand {
 
         assert_eq!(output.status.code(), Some(1));
         assert!(!scratch.exists("ran"));
+    }
+
+    #[test]
+    fn when_run_over_a_file_that_reads_back_different_then_it_is_restored_and_the_command_never_runs()
+     {
+        let scratch = Scratch::new();
+
+        let output = scratch.run(
+            &["try", "--", "touch", "ran"],
+            "=== new.txt\n@@ create\n+a\n=== ./new.txt\n@@ create\n+b\n",
+        );
+
+        assert_eq!(output.status.code(), Some(3));
+        assert!(!scratch.exists("ran"));
+        assert!(!scratch.exists("new.txt"));
     }
 
     #[test]

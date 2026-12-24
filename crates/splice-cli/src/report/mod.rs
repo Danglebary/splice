@@ -1,7 +1,11 @@
+use std::error::Error;
 use std::num::NonZeroUsize;
 
-use splice::plan::Refusal;
+use splice::plan::PlanError;
 use splice::script::ScriptError;
+use splice_files::{
+    FileFailure, NotWritten, ReadFailure, Reason, Refusal, RestoreFailure, WriteFailure,
+};
 
 use crate::cli::UsageFault;
 use crate::guard::{HookInputFault, Offense};
@@ -104,12 +108,66 @@ fn quantity(count: NonZeroUsize, noun: &str) -> String {
 
 #[must_use]
 pub fn script_error(error: &ScriptError) -> String {
-    format!("splice: {error}\n")
+    line(error)
 }
 
 #[must_use]
-pub fn refusal(path: &str, refusal: &Refusal) -> String {
-    format!("splice: {path}: {refusal}\n")
+pub fn plan_error(error: &PlanError) -> String {
+    let refusals: String = error.refusals.iter().map(line).collect();
+    format!("{refusals}{NOTHING_WRITTEN}")
+}
+
+#[must_use]
+pub fn read_failure(failure: &ReadFailure) -> String {
+    let faults = match failure {
+        ReadFailure::Refused(refusals) => refusals.iter().map(file_refusal).collect(),
+        ReadFailure::Unreadable(failure) => line(failure),
+    };
+    format!("{faults}{NOTHING_WRITTEN}")
+}
+
+fn file_refusal(refusal: &Refusal) -> String {
+    match refusal.reason {
+        Reason::SameFileAs { .. } => {
+            format!("splice: {refusal}; give each file one section\n")
+        }
+        Reason::NotText | Reason::TooLarge { .. } => line(refusal),
+    }
+}
+
+#[must_use]
+pub fn write_failure(failure: &WriteFailure) -> String {
+    match failure {
+        WriteFailure::NotWritten(undone) => not_written(undone),
+        WriteFailure::NotVerified { fault, .. } => line(fault),
+    }
+}
+
+fn not_written(undone: &NotWritten) -> String {
+    let failed = line(&undone.failed);
+    let temporaries = lines(&undone.temporaries);
+    let restored = if undone.unrestored.is_empty() {
+        NOTHING_WRITTEN.to_owned()
+    } else {
+        lines(&undone.unrestored)
+    };
+    let directories = lines(&undone.directories);
+    format!("{failed}{temporaries}{restored}{directories}")
+}
+
+#[must_use]
+pub fn restore_failure(failure: &RestoreFailure) -> String {
+    let files = lines(&failure.files);
+    let directories = lines(&failure.directories);
+    format!("{files}{directories}")
+}
+
+fn lines(failures: &[FileFailure]) -> String {
+    failures.iter().map(line).collect()
+}
+
+fn line(error: &impl Error) -> String {
+    format!("splice: {error}\n")
 }
 
 #[must_use]
@@ -132,37 +190,8 @@ pub fn script_unreadable(detail: &str) -> String {
 }
 
 #[must_use]
-pub fn io_failure(path: &str, error: &std::io::Error) -> String {
-    format!("splice: {path}: {error}\n")
-}
-
-#[must_use]
-pub fn write_failure(path: &str, error: &std::io::Error) -> String {
-    format!("splice: {path}: could not write: {error}\n")
-}
-
-#[must_use]
-pub fn temporary_remains(path: &str, error: &std::io::Error) -> String {
-    format!("splice: {path}: could not remove this temporary file: {error}\n")
-}
-
-#[must_use]
-pub fn directory_remains(path: &str, error: &std::io::Error) -> String {
-    format!("splice: {path}: could not remove this directory splice made: {error}\n")
-}
-
-#[must_use]
-pub fn readback_mismatch(path: &str) -> String {
-    format!(
-        "splice: {path}: the file read back differs from what was written; another process may be writing it\n"
-    )
-}
-
-#[must_use]
-pub fn restore_failure(path: &str, error: &std::io::Error) -> String {
-    format!(
-        "splice: {path}: could not restore the original, and the edit is still applied: {error}\n"
-    )
+pub fn signal_handler_failure(error: &std::io::Error) -> String {
+    format!("splice: signal handler: {error}\n")
 }
 
 #[must_use]
