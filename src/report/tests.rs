@@ -1,7 +1,3 @@
-//! The messages are the output under test here, so these cases read the rendered text.
-//! Each pins one property a reader relies on, never a whole sentence: which lines a
-//! message names, and that whitespace a near miss turns on is visible.
-
 use std::num::NonZeroUsize;
 
 use super::*;

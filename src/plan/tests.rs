@@ -1,7 +1,3 @@
-//! Matching and splicing, each rule pinned by one file text and one script. The script is
-//! written in the grammar and parsed, so a case reads as an agent would write it, and
-//! every case asserts on the new text or on the refusal's reason, never on a message.
-
 use std::num::NonZeroUsize;
 
 use super::*;

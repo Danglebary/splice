@@ -1,32 +1,14 @@
-//! The hook's verdict on a Bash command: whether it edits a file in place through a
-//! one-off script.
-//!
-//! Pure and deliberately narrow. It names the in-place editors and interpreter writes
-//! and lets everything else through, so a command that reads, or saves output to a new
-//! file, is never blocked. Quoted text, comments, and heredoc bodies are lifted out before
-//! a command's words are read, each quoted string standing as a token for its text, so a
-//! script or a message that only mentions an editor passes. An interpreter's own code is
-//! the one place that text is read, since that is where its file write is written: the
-//! quoted words of the interpreter's command, a heredoc fed to it, and a heredoc written
-//! to the file it runs. A heredoc fed to a shell or written to a `.sh` file is judged as a
-//! script of its own. A rewrite moved over a file counts only when the command line also
-//! names that file, which is what makes it the original; one whose command line runs
-//! `jq` or `yq` is let through, since splice matches text, not JSON structure, so a
-//! structural JSON edit stays theirs.
-
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
-/// Whether the hook lets a command run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     Allow,
     Deny(Offense),
 }
 
-/// The kind of one-off edit a denied command makes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Offense {
     SedInPlace,
@@ -38,33 +20,25 @@ pub enum Offense {
     Sponge,
 }
 
-/// Words that run the command after them, wrappers and shell keywords alike, so the
-/// program is read past them.
 const COMMAND_PREFIXES: [&str; 16] = [
     "!", "builtin", "command", "do", "elif", "else", "env", "exec", "if", "nice", "nohup", "sudo",
     "then", "time", "until", "while",
 ];
 
-/// Programs a heredoc is run by as a script.
 const SHELLS: [&str; 4] = ["bash", "dash", "sh", "zsh"];
 
-/// Programs that edit JSON or YAML by structure.
 const STRUCTURED_EDITORS: [&str; 4] = ["gojq", "jaq", "jq", "yq"];
 
-/// The languages whose file writes the verdict reads in an interpreter's code.
 #[derive(Clone, Copy)]
 enum Interpreter {
     Python,
     Node,
 }
 
-/// How many heredocs deep a script inside a script is read.
 const SCRIPT_DEPTH_MAX: usize = 2;
 
-/// Characters that end one simple command and start the next.
 const COMMAND_SEPARATORS: [char; 9] = [';', '&', '|', '\n', '(', ')', '{', '}', '`'];
 
-/// The `xargs` options that take the next word as their value.
 const XARGS_OPTIONS_WITH_VALUE: [&str; 9] = ["-I", "-n", "-L", "-P", "-d", "-a", "-s", "-E", "-e"];
 
 static PYTHON_WRITE: LazyLock<Regex> = LazyLock::new(|| {
@@ -99,14 +73,12 @@ fn compiled(pattern: &str) -> Regex {
     }
 }
 
-/// What a `PreToolUse` hook input carries for the verdict.
 #[derive(Debug, PartialEq, Eq)]
 pub enum HookInput {
     Bash(String),
     OtherTool,
 }
 
-/// Every way a hook input fails to be what Claude Code sends.
 #[derive(Debug, PartialEq, Eq)]
 pub enum HookInputFault {
     NotJson(String),
@@ -114,10 +86,6 @@ pub enum HookInputFault {
     NoCommand,
 }
 
-/// Reads the tool and its command from a `PreToolUse` hook's stdin, whose shape is
-/// `{"tool_name": "Bash", "tool_input": {"command": "..."}, ...}`.
-/// <https://code.claude.com/docs/en/hooks> — checked 2026-10-08
-///
 /// # Errors
 ///
 /// Returns the fault when the input is not JSON or lacks the fields a Bash call carries.
@@ -139,7 +107,6 @@ pub fn hook_input(input: &[u8]) -> Result<HookInput, HookInputFault> {
     }
 }
 
-/// Judges one Bash command as the hook receives it.
 #[must_use]
 pub fn verdict(command: &str) -> Verdict {
     judge(command, 0)
@@ -190,8 +157,6 @@ fn after(depth: usize) -> usize {
     next
 }
 
-/// A heredoc is a script when a shell reads it or it is written to a `.sh` file. The
-/// opener is read raw, since a script's path is often quoted.
 fn runs_as_script(opener: &str) -> bool {
     let outer = lex(opener).outer;
     let commands = simple_commands(&outer);
@@ -201,24 +166,17 @@ fn runs_as_script(opener: &str) -> bool {
     fed_to_shell || SCRIPT_TARGET.is_match(opener)
 }
 
-/// A command split into the shell's own words, the quoted strings its tokens stand for,
-/// and the heredoc bodies it carries.
 struct Lexed {
     outer: String,
     quoted: Vec<String>,
     heredocs: Vec<Heredoc>,
 }
 
-/// A heredoc body and the raw text of the line that opened it.
 struct Heredoc {
     opener: String,
     body: String,
 }
 
-/// The command with every quoted string replaced by a token, its quote marks around the
-/// string's index in `quoted`, every comment dropped, and every heredoc body lifted out
-/// beside the raw line that opened it, so `outer` holds the shell's own words and keeps
-/// its line breaks. A quote mark reaches `outer` unescaped only as part of a token.
 fn lex(command: &str) -> Lexed {
     let mut outer = String::with_capacity(command.len());
     let mut quoted: Vec<String> = Vec::new();
@@ -290,8 +248,6 @@ fn lex(command: &str) -> Lexed {
     }
 }
 
-/// The index `text` stands at in `quoted`, adding it when it is new, so one string
-/// quoted twice is one token.
 fn intern(quoted: &mut Vec<String>, indices: &mut HashMap<String, usize>, text: String) -> usize {
     if let Some(index) = indices.get(&text) {
         return *index;
@@ -307,7 +263,6 @@ fn intern(quoted: &mut Vec<String>, indices: &mut HashMap<String, usize>, text: 
     index
 }
 
-/// The word with each token replaced by the quoted string it stands for.
 fn expand(word: &str, quoted: &[String]) -> String {
     let mut text = String::with_capacity(word.len());
     let mut characters = word.chars();
@@ -341,8 +296,6 @@ fn expand(word: &str, quoted: &[String]) -> String {
 
 type Characters<'c> = std::iter::Peekable<std::str::Chars<'c>>;
 
-/// The text up to the closing `quote`, which is consumed; a double-quoted string keeps
-/// each backslash escape whole.
 fn quoted_text(characters: &mut Characters<'_>, quote: char) -> String {
     let mut text = String::new();
     while let Some(character) = characters.next() {
@@ -366,7 +319,6 @@ fn starts_word(outer: &str) -> bool {
         .is_none_or(|last| last.is_whitespace() || matches!(last, ';' | '&' | '|' | '('))
 }
 
-/// Reads the word after `<<` or `<<-`, quoted or not, as its terminator.
 fn heredoc_terminator(characters: &mut Characters<'_>) -> String {
     characters.next_if_eq(&'-');
     while characters
@@ -394,7 +346,6 @@ fn heredoc_terminator(characters: &mut Characters<'_>) -> String {
     terminator
 }
 
-/// The heredoc's body up to its terminator line, which is consumed and left out.
 fn heredoc_body(characters: &mut Characters<'_>, terminator: &str) -> String {
     let mut body = String::new();
     let mut line = String::new();
@@ -416,7 +367,6 @@ fn heredoc_body(characters: &mut Characters<'_>, terminator: &str) -> String {
     body
 }
 
-/// Splits the blanked command at every operator that starts another command.
 fn simple_commands(outer: &str) -> Vec<Vec<&str>> {
     outer
         .split(COMMAND_SEPARATORS)
@@ -425,7 +375,6 @@ fn simple_commands(outer: &str) -> Vec<Vec<&str>> {
         .collect()
 }
 
-/// The program a simple command runs, by its base name, and the words after it.
 fn program<'w>(words: &'w [&'w str]) -> Option<(&'w str, &'w [&'w str])> {
     let mut rest = words;
     for _ in 0..=words.len() {
@@ -514,15 +463,11 @@ fn interpreter_write(language: Interpreter, code: &str) -> Option<Offense> {
     }
 }
 
-/// The write a heredoc's body makes as an interpreter's code.
 fn heredoc_write(heredoc: &Heredoc, commands: &[Vec<&str>], quoted: &[String]) -> Option<Offense> {
     let language = heredoc_interpreter(heredoc, commands, quoted)?;
     interpreter_write(language, &heredoc.body)
 }
 
-/// The interpreter a heredoc's body is code for: the one its opening line feeds it to,
-/// or else the one an interpreter in `commands` runs as the file the heredoc is written
-/// to.
 fn heredoc_interpreter(
     heredoc: &Heredoc,
     commands: &[Vec<&str>],
@@ -542,7 +487,6 @@ fn heredoc_interpreter(
         .find_map(|words| script_interpreter(words, quoted, &target))
 }
 
-/// The interpreter a command feeds a heredoc to as its code.
 fn fed_interpreter(words: &[&str]) -> Option<Interpreter> {
     let (name, arguments) = program(words)?;
     let language = interpreter(name)?;
@@ -552,7 +496,6 @@ fn fed_interpreter(words: &[&str]) -> Option<Interpreter> {
     feeds.then_some(language)
 }
 
-/// The file a heredoc's opening line redirects into, its tokens expanded.
 fn written_script(opener: &Lexed) -> Option<String> {
     let captures = REDIRECT_TARGET.captures(&opener.outer)?;
     let Some(target) = captures.get(1) else {
@@ -561,7 +504,6 @@ fn written_script(opener: &Lexed) -> Option<String> {
     Some(expand(target.as_str(), &opener.quoted))
 }
 
-/// The interpreter a command runs `script` with, when its first operand is that file.
 fn script_interpreter(words: &[&str], quoted: &[String], script: &str) -> Option<Interpreter> {
     let (name, arguments) = program(words)?;
     let language = interpreter(name)?;
@@ -569,8 +511,6 @@ fn script_interpreter(words: &[&str], quoted: &[String], script: &str) -> Option
     (expand(operand, quoted) == script).then_some(language)
 }
 
-/// `sed` edits in place under `--in-place` or an `i` in a short-option cluster before
-/// any option that takes a value.
 fn sed_in_place(arguments: &[&str]) -> bool {
     arguments.iter().any(|argument| {
         if *argument == "--in-place" || argument.starts_with("--in-place=") {
@@ -590,8 +530,6 @@ fn sed_in_place(arguments: &[&str]) -> bool {
     })
 }
 
-/// `perl` edits in place under an `i` switch. Switches that take an attached value end
-/// the cluster, so `-Mstrict` names a module rather than holding `-i`.
 fn perl_in_place(arguments: &[&str]) -> bool {
     arguments.iter().any(|argument| {
         let Some(cluster) = short_cluster(argument) else {
@@ -627,13 +565,8 @@ fn awk_in_place(arguments: &[&str]) -> bool {
     attached || separate
 }
 
-/// A redirect into some file followed by `mv` of that same file is a rewrite of the
-/// file `mv` names as its target, when another command names that target too: that is
-/// the original the rewrite read.
 fn moves_over_original(outer: &str, commands: &[Vec<&str>]) -> bool {
     let mut targets: Vec<&str> = Vec::new();
-    // A redirect is written with `>`, so a command holding none skips the pattern and
-    // never compiles it.
     if outer.contains('>') {
         for captures in REDIRECT_TARGET.captures_iter(outer) {
             let Some(target) = captures.get(1) else {
@@ -663,8 +596,6 @@ fn moves_over_original(outer: &str, commands: &[Vec<&str>]) -> bool {
     })
 }
 
-/// Whether a command other than the one at `skipped` names `path` as a word, directly or
-/// as the file a `<` reads.
 fn named_elsewhere(commands: &[Vec<&str>], skipped: usize, path: &str) -> bool {
     commands
         .iter()

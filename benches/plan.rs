@@ -1,9 +1,3 @@
-//! How the time to plan one hunk grows with the length of the file it edits. Each case
-//! generates a file of three-line items at three lengths, parses its hunk once outside
-//! the timed loop, checks that the hunk applies or is refused as the case declares, and
-//! times `plan` alone. Throughput is counted in lines, so a case that scales linearly
-//! keeps its lines per second as the file grows and a case that scales worse loses them.
-
 use std::hint::black_box;
 use std::time::Duration;
 
@@ -15,7 +9,6 @@ const ITEM_COUNTS: [usize; 3] = [400, 4_000, 40_000];
 const SAMPLE_COUNT: usize = 10;
 const WARM_UP_SECONDS: u64 = 1;
 const MEASUREMENT_SECONDS: u64 = 3;
-/// The line closing every generated file, which no item holds.
 const LAST_LINE: &str = "// end of items";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,15 +17,12 @@ enum Outcome {
     Refused,
 }
 
-/// A hunk in the script grammar, named for the shape whose cost it measures.
 struct Case {
     name: &'static str,
     hunk: &'static str,
     outcome: Outcome,
 }
 
-/// The elision cases lead with `}`, which closes every item, so the lines above each
-/// elision match at a third of the file's lines.
 const CASES: [Case; 5] = [
     Case {
         name: "line",
@@ -92,7 +82,6 @@ fn plan_by_length(criterion: &mut Criterion) {
     }
 }
 
-/// The hunks of a script naming one file.
 fn parsed(hunk: &str) -> Vec<Hunk> {
     let text = format!("=== file\n{hunk}");
     let Ok(script) = parse(&text) else {
@@ -105,7 +94,6 @@ fn parsed(hunk: &str) -> Vec<Hunk> {
     section.hunks
 }
 
-/// `count` items of three lines each, every item closed by a `}` line, then `LAST_LINE`.
 fn items(count: usize) -> String {
     assert!(count > 0, "a file holds at least one item");
     let mut text = String::new();
