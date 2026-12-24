@@ -53,6 +53,9 @@ mod given_files_refused_at_reading {
                     path: "d".to_owned(),
                 },
             ),
+            ("e", Reason::NotRegular),
+            ("f", Reason::DanglingLink),
+            ("g", Reason::PastSnapshotLimit { bytes: 9 }),
         ]
         .map(|(path, reason)| Refusal {
             path: path.to_owned(),
@@ -66,6 +69,9 @@ mod given_files_refused_at_reading {
             "splice: a: the file is not UTF-8 text\n\
              splice: b: the file holds 9 bytes, past the limit splice reads\n\
              splice: c: this path names the same file as `d`; give each file one section\n\
+             splice: e: the path names something other than a file\n\
+             splice: f: the path is a symbolic link to a file that does not exist\n\
+             splice: g: the file holds 9 bytes, which takes the files read together past the 268435456 bytes splice holds\n\
              splice: nothing written\n"
         );
     }
@@ -79,19 +85,27 @@ mod given_a_write_that_failed {
         let files = [
             ("a", StaleReason::TextChanged),
             ("b", StaleReason::LocationMoved),
+            ("c", StaleReason::PermissionsChanged),
         ]
         .map(|(path, reason)| StaleFile {
             path: path.to_owned(),
             reason,
         });
 
-        let message = write_failure(&WriteFailure::Stale(files.into()));
+        let message = write_failure(&WriteFailure::Stale {
+            files: files.into(),
+            temporaries: vec![failure(".a.splice", Action::RemoveTemporary)],
+            directories: vec![failure("made", Action::RemoveDirectory)],
+        });
 
         assert_eq!(
             message,
             "splice: a: the file changed after it was read; run the script again\n\
              splice: b: the path leads to another place than when it was read; run the script again\n\
-             splice: nothing written\n"
+             splice: c: the file's permissions changed after it was read; run the script again\n\
+             splice: .a.splice: could not remove this temporary file: cause\n\
+             splice: nothing written\n\
+             splice: made: could not remove this directory splice made: cause\n"
         );
     }
 
