@@ -62,8 +62,8 @@ The program is a thin layer over two libraries, and another program can call the
 
 ```toml
 [dependencies]
-splice = { git = "https://github.com/Danglebary/splice", tag = "v0.6.0" }
-splice-files = { git = "https://github.com/Danglebary/splice", tag = "v0.6.0" }
+splice = { git = "https://github.com/Danglebary/splice", tag = "v0.7.0" }
+splice-files = { git = "https://github.com/Danglebary/splice", tag = "v0.7.0" }
 ```
 
 ```rust
