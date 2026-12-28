@@ -134,6 +134,16 @@ mod support {
             drop(input);
             child
         }
+
+        pub fn run_shell_text(&self, text: &str) -> Output {
+            let splice = format!("splice() {{ '{PROGRAM}' \"$@\"; }}");
+            let mut command = Command::new("sh");
+            command
+                .args(["-c", &format!("{splice}\n{text}")])
+                .stderr(Stdio::piped());
+            let child = self.spawn(&mut command, "");
+            child.wait_with_output().unwrap()
+        }
     }
 
     impl Drop for Scratch {
@@ -907,6 +917,82 @@ mod given_the_brief_subcommand {
         assert_eq!(output.status.code(), Some(2));
         assert_eq!(stdout(&output), "");
         assert!(stderr(&output).contains("run `splice brief` without `Explore`"));
+    }
+}
+
+#[cfg(test)]
+mod given_the_subagent_briefing {
+    use splice_cli::report::SUBAGENT_BRIEF;
+
+    use super::*;
+
+    const ROWS: &str = "pub fn rows_max() -> usize {\n    50\n}\n";
+    const FETCH: &str = "    retry();\n    wait();\n    retry();\n";
+
+    fn example() -> &'static str {
+        let (_, after_fence) = SUBAGENT_BRIEF.split_once("```bash\n").unwrap();
+        let (block, _) = after_fence.split_once("```").unwrap();
+        block
+    }
+
+    fn code_starting(start: &str) -> &'static str {
+        let mut spans = SUBAGENT_BRIEF.split('`');
+        spans.find(|span| span.starts_with(start)).unwrap()
+    }
+
+    fn status_when(case: &str) -> i32 {
+        let (before, _) = SUBAGENT_BRIEF.split_once(&format!(" when {case}")).unwrap();
+        let status = before.rsplit(' ').next().unwrap();
+        status.parse().unwrap()
+    }
+
+    fn scratch_of(rows: &str) -> Scratch {
+        let scratch = Scratch::new();
+        scratch.directory("src");
+        scratch.write("src/rows.rs", rows);
+        scratch.write("src/fetch.rs", FETCH);
+        scratch
+    }
+
+    #[test]
+    fn when_its_example_is_run_with_a_failing_check_then_the_line_it_names_says_the_edit_landed() {
+        let scratch = scratch_of(ROWS);
+        let failing_check = "cargo() { return 7; }";
+
+        let output = scratch.run_shell_text(&format!("{failing_check}\n{}", example()));
+
+        let landed_line = code_starting("splice: ").replace(['N', 'M'], "2");
+        assert_eq!(stderr(&output), format!("{landed_line}\n"));
+        assert_eq!(output.status.code(), Some(7));
+        assert_eq!(
+            scratch.read("src/rows.rs"),
+            "pub fn rows_max() -> usize {\n    100\n}\n"
+        );
+        assert_eq!(
+            scratch.read("src/fetch.rs"),
+            "    retry(rows_max());\n    wait();\n    retry(rows_max());\n"
+        );
+    }
+
+    #[test]
+    fn when_its_try_command_is_run_then_it_exits_as_the_briefing_says_and_restores_the_files() {
+        let changed_rows = "pub fn rows_max() -> usize {\n    70\n}\n";
+        let cases = [
+            ("COMMAND fails", ROWS, "false"),
+            ("COMMAND passes", ROWS, "true"),
+            ("a hunk doesn't match", changed_rows, "false"),
+        ];
+        let (_, script) = example().split_once('\n').unwrap();
+        for (case, rows, command) in cases {
+            let scratch = scratch_of(rows);
+            let attempt = code_starting("splice try ").replace("COMMAND", command);
+
+            let output = scratch.run_shell_text(&format!("{attempt} <<'EOF'\n{script}"));
+
+            assert_eq!(output.status.code(), Some(status_when(case)), "{case}");
+            assert_eq!(scratch.read("src/rows.rs"), rows, "{case}");
+            assert_eq!(scratch.read("src/fetch.rs"), FETCH, "{case}");
+        }
     }
 }
 

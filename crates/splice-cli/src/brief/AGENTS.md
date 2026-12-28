@@ -13,4 +13,4 @@
 
 ## Using it from the rest of the code
 
-`hook_output` is pure and takes the context; `report::SUBAGENT_BRIEF` is that context; `main.rs` prints the one made from the other and exits 0. When `guard` blocks something new or stops blocking something, bring the briefing's list of blocked edits in line.
+`hook_output` is pure and takes the context; `report::SUBAGENT_BRIEF` is that context; `main.rs` prints the one made from the other and exits 0. The hooks page advises writing added context as statements of fact, since text that reads as a system's orders can set off Claude's defenses against prompt injection, so the briefing says what splice does and gives no orders. When `guard` starts blocking a new kind of edit, add it to the briefing and to the cases in `crates/splice-cli/tests/documents.rs`: they hold each edit the briefing lists to `guard::verdict`, and can't see one it leaves out.
