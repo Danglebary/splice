@@ -68,3 +68,17 @@ mod given_the_readme {
         }
     }
 }
+
+mod given_the_subagent_briefing {
+    use super::support::scripts;
+
+    #[test]
+    fn when_its_example_is_parsed_then_it_is_a_valid_script() {
+        let examples = scripts(splice_cli::report::SUBAGENT_BRIEF);
+
+        assert_eq!(examples.len(), 1, "the briefing shows one script");
+        for example in &examples {
+            assert!(splice::script::parse(example).is_ok(), "{example}");
+        }
+    }
+}

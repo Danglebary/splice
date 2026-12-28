@@ -10,7 +10,7 @@ use splice::plan::Plan;
 use splice::script::{self, Script};
 use splice_cli::cli::{self, Command, Options};
 use splice_cli::guard::{self, HookInput, Verdict};
-use splice_cli::{exit_code, report};
+use splice_cli::{brief, exit_code, report};
 use splice_files::{ReadFailure, Root, Snapshot, WriteFailure, Written};
 
 const SCRIPT_BYTES_MAX: u64 = 16_777_216;
@@ -29,6 +29,7 @@ fn main() -> ExitCode {
             exit_code::SUCCESS
         }
         Ok(Command::Guard) => run_guard(),
+        Ok(Command::Brief) => run_brief(),
         Ok(Command::Apply(options)) => run_apply(&options),
         Ok(Command::Try {
             options,
@@ -216,6 +217,12 @@ fn run_guard() -> u8 {
             exit_code::HOOK_BLOCK
         }
     }
+}
+
+fn run_brief() -> u8 {
+    let output = brief::hook_output(report::SUBAGENT_BRIEF);
+    print!("{output}");
+    exit_code::SUCCESS
 }
 
 fn load_edit(options: &Options) -> Result<Edit, u8> {

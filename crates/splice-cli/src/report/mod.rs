@@ -24,6 +24,9 @@ Usage:
       Claude Code PreToolUse hook: reads the hook's JSON on stdin and blocks a Bash
       command that edits a file through sed -i, perl -i, a Python or Node write, or a
       rewrite moved over the original.
+  splice brief
+      Claude Code SubagentStart hook: prints the JSON that tells a starting subagent how
+      to edit files with splice.
 
 A script that lands prints one line on stderr counting its hunks and the files they
 were written to; --dry-run and try, which leave every file as it was, print none.
@@ -85,6 +88,36 @@ Exit status:
 ";
 
 pub const NOTHING_WRITTEN: &str = "splice: nothing written\n";
+
+pub const SUBAGENT_BRIEF: &str = "\
+Change an existing file from Bash with splice. It reads an edit script on stdin, passed as a quoted heredoc so nothing in it is escaped, with the check chained by `&&`:
+
+```bash
+splice <<'EOF' && cargo test
+=== src/rows.rs
+@@
+ pub fn rows_max() -> usize {
+-    50
++    100
+ }
+@@ count 2
+-    retry();
++    retry(rows_max());
+EOF
+```
+
+- `=== PATH` starts the hunks for one file; one script can edit several.
+- `@@` starts a hunk that must match exactly once, `@@ count N` one that must match exactly N times, and `@@ all` one that must match at least once. Every match changes.
+- Each line of a hunk opens with one marker: a space for a context line, matched and kept; `-` for a removed line; `+` for an added line. The rest of the line is literal text, matched whole, indentation included.
+
+Nothing is written unless every hunk in the script matches as declared, so exit 0 means the whole edit landed: don't read the files back to check it.
+
+For a temporary edit, such as a mutation test, `splice try -- COMMAND` with the script on stdin applies it, runs COMMAND, and restores every file.
+
+The splice plugin's hook blocks a Bash command that edits a file through `sed -i`, `perl -i`, `awk -i inplace`, inline Python or Node code that writes a file, `sponge`, or a rewrite in a second file moved over the original. It lets the last two through where `jq` or `yq` makes the text.
+
+`splice --help` prints the whole grammar, with hunks matched by line number, inside a line, or by regex, and lines appended.
+";
 
 pub const INTERRUPTED: &str = "splice: interrupted; the files are restored\n";
 
@@ -215,6 +248,9 @@ pub fn usage_fault(fault: &UsageFault) -> String {
             "`--dry-run` does not combine with `try`, which runs the command".to_owned()
         }
         UsageFault::ExpectFailureOutsideTry => "`--expect-fail` belongs to `try`".to_owned(),
+        UsageFault::BriefArgument(argument) => {
+            format!("`brief` takes no arguments; run `splice brief` without `{argument}`")
+        }
     };
     format!("splice: {detail}; `splice --help` prints the grammar\n")
 }

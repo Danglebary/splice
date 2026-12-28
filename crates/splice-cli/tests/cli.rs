@@ -865,6 +865,51 @@ mod given_the_help_flag {
     }
 }
 
+mod given_the_brief_subcommand {
+    use super::*;
+
+    #[test]
+    fn when_run_then_stdout_holds_the_briefing_as_the_hook_output_alone() {
+        let scratch = Scratch::new();
+
+        let output = scratch.run(&["brief"], "");
+
+        let printed: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+        let expected = serde_json::json!({
+            "hookSpecificOutput": {
+                "hookEventName": "SubagentStart",
+                "additionalContext": report::SUBAGENT_BRIEF,
+            },
+        });
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(printed, expected);
+        assert_eq!(stderr(&output), "");
+    }
+
+    #[test]
+    fn when_run_with_a_stdin_that_cannot_be_read_then_it_still_prints_the_briefing() {
+        let scratch = Scratch::new();
+        let stdin_as_a_directory = "exec < .";
+
+        let output = scratch.run_after(stdin_as_a_directory, &["brief"], "");
+
+        assert_eq!(output.status.code(), Some(0));
+        assert!(stdout(&output).contains("SubagentStart"));
+        assert_eq!(stderr(&output), "");
+    }
+
+    #[test]
+    fn when_run_holding_an_argument_then_it_exits_with_the_usage_code_and_prints_no_output() {
+        let scratch = Scratch::new();
+
+        let output = scratch.run(&["brief", "Explore"], "");
+
+        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(stdout(&output), "");
+        assert!(stderr(&output).contains("run `splice brief` without `Explore`"));
+    }
+}
+
 #[test]
 fn scratch_directories_are_distinct() {
     let first = Scratch::new();

@@ -1,5 +1,5 @@
 {
-  "description": "Blocks a Bash command that edits a file through sed -i, perl -i, awk -i inplace, a Python or Node write, or a rewrite moved over the original, and hands the agent a splice example in its place.",
+  "description": "Blocks a Bash command that edits a file through sed -i, perl -i, awk -i inplace, a Python or Node write, or a rewrite moved over the original, and hands the agent a splice example in its place. As each subagent starts, tells it how to edit files with splice.",
   "hooks": {
     "PreToolUse": [
       {
@@ -8,6 +8,16 @@
           {
             "type": "command",
             "command": "splice guard"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "splice brief"
           }
         ]
       }
