@@ -7,6 +7,7 @@ pub enum Command {
         program: Vec<String>,
     },
     Guard,
+    Brief,
     Help,
     Version,
 }
@@ -25,6 +26,7 @@ pub enum UsageFault {
     MissingProgram,
     DryRunUnderTry,
     ExpectFailureOutsideTry,
+    BriefArgument(String),
 }
 
 /// # Errors
@@ -36,6 +38,8 @@ pub fn parse_arguments(arguments: &[String]) -> Result<Command, UsageFault> {
         ["--help" | "-h"] => Ok(Command::Help),
         ["--version" | "-V"] => Ok(Command::Version),
         ["guard"] => Ok(Command::Guard),
+        ["brief"] => Ok(Command::Brief),
+        ["brief", argument, ..] => Err(UsageFault::BriefArgument((*argument).to_owned())),
         ["try", rest @ ..] => parse_try(rest),
         rest => {
             let (options, expect_failure, program) = parse_flags(rest)?;

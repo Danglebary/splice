@@ -174,6 +174,21 @@ mod given_a_denied_command {
     }
 }
 
+mod given_an_argument_to_brief {
+    use super::*;
+
+    #[test]
+    fn when_rendered_then_it_names_the_argument_to_drop() {
+        let message = usage_fault(&UsageFault::BriefArgument("Explore".to_owned()));
+
+        assert_eq!(
+            message,
+            "splice: `brief` takes no arguments; run `splice brief` without `Explore`; \
+             `splice --help` prints the grammar\n"
+        );
+    }
+}
+
 mod given_a_script_that_landed {
     use super::*;
 

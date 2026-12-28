@@ -1,6 +1,6 @@
 # splice
 
-A static Rust binary that applies literal, count-checked edit scripts to text files, and a Claude Code plugin (a skill and a hook) that routes agents to it. `README.md` says what it is for; `splice --help`, generated from `crates/splice-cli/src/report/mod.rs`, is the grammar.
+A static Rust binary that applies literal, count-checked edit scripts to text files, and a Claude Code plugin (a skill and two hooks) that routes agents to it. `README.md` says what it is for; `splice --help`, generated from `crates/splice-cli/src/report/mod.rs`, is the grammar.
 
 The engineering style guide at `~/.claude/CLAUDE.md` governs. This file states only what is specific to this repository.
 
@@ -30,7 +30,7 @@ Before staging anything, and again once everything is staged, `Snapshot::write` 
 
 `splice` and `splice-files` know nothing of each other: only paths and text pass between them, through the program using both. The text of either's errors carries no `splice: ` prefix and no trailing newline.
 
-`crates/splice-cli` is the program: the library `splice_cli`, which its tests and benches import, and the binary `splice`. The library does no IO: the argument grammar (`cli`), the hook's verdict (`guard`), the messages the program prints (`report`), which wrap the text of both libraries' errors, and the exit codes with the mapping from a command's end to one (`exit_code`). `src/main.rs` is the shell: it reads the script, hands the paths and texts between the two libraries, prints, runs the command under `try`, and picks the exit code.
+`crates/splice-cli` is the program: the library `splice_cli`, which its tests and benches import, and the binary `splice`. The library does no IO: the argument grammar (`cli`), the `PreToolUse` hook's verdict (`guard`), the `SubagentStart` hook's output (`brief`), the messages the program prints (`report`), which wrap the text of both libraries' errors and hold the briefing `brief` carries, and the exit codes with the mapping from a command's end to one (`exit_code`). `src/main.rs` is the shell: it reads the script, hands the paths and texts between the two libraries, prints, runs the command under `try`, and picks the exit code.
 
 A new decision goes in a library with a unit test; `main.rs` holds wiring, which `crates/splice-cli/tests/cli.rs` covers against real files, as `crates/splice-files/tests/files.rs` covers `splice_files`.
 
@@ -40,9 +40,9 @@ The lint table denies `unwrap`, `expect`, `panic!`, indexing, slicing, string sl
 
 A test is a function named `when_<operation>_then_<result>` in a module named `given_<input>`. Each case asserts on a returned value, a refusal's reason, or a file's contents; the `error_text` and `report` tests read messages because a message is what those modules produce.
 
-`crates/splice-cli/tests/documents.rs` holds the plugin manifest's version equal to the workspace's and parses every script example in the skill, so the skill cannot drift from the grammar. The Rust in `README.md` compiles as a doctest of `splice_cli`, so a block there that is not Rust names its language.
+`crates/splice-cli/tests/documents.rs` holds the plugin manifest's version equal to the workspace's, parses every script example in the skill, the README, and the subagent briefing, and checks that each event in the plugin's `hooks.json` runs the command that answers it. It also reads three things out of the briefing's text and holds them to the libraries: how often each header it lists must match, the edits it says the guard blocks, and those it says the guard lets through. `crates/splice-cli/tests/cli.rs` runs the briefing's example and its `splice try` command as written, and checks the line and the exit codes it names. The rest of the briefing's prose, and all of the skill's and the README's, no test holds, so read it again when what it describes changes. The Rust in `README.md` compiles as a doctest of `splice_cli`, so a block there that is not Rust names its language.
 
-The hook's verdict was checked against every Bash command in this machine's Claude Code transcripts; when `guard` changes, rerun that check rather than trusting the unit rows alone: feed each command through `splice guard` as hook JSON and read what it blocks.
+The guard's verdict was checked against every Bash command in this machine's Claude Code transcripts; when `guard` changes, rerun that check rather than trusting the unit rows alone: feed each command through `splice guard` as hook JSON and read what it blocks.
 
 The README's measured outcome comes from the same transcripts: every Bash call whose command runs `splice` with a script, joined to its result. Count refusals by the `splice:` lines in the result text other than the `written to` line a script that landed prints, never by the harness's error flag, which a trailing `echo $?` or a `;`-chained command hides them from. Redo the count when the README's number is touched.
 

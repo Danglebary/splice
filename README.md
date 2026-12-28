@@ -2,7 +2,7 @@
 
 Coding agents edit files through one-off scripts: `sed -i`, `perl -0pi`, a `python3 - <<EOF` that reads, replaces, and writes, `jq > tmp && mv`. They do it to batch several edits into one call and to chain the edit with the test that checks it. The scripts fail in the same handful of ways: a `|` delimiter turned into regex alternation by Rust closures, a `\n` pattern `sed` never matches and never reports, an apostrophe workaround written into the source, a line number one off, a substitution that changed a line it was not meant to, and an interpreter missing from the machine. A review of about 1,100 such edits in real Claude Code sessions found about one in ten errored, did nothing, or changed the wrong thing.
 
-splice is the tool those scripts were trying to be. It reads an edit script on stdin, matches literal text line by line, checks how many times each hunk matched, and writes every file or none. On success it prints one line counting the hunks and the files it wrote. A Claude Code plugin in this repository adds a skill that teaches agents the script and a hook that blocks the one-off editors.
+splice is the tool those scripts were trying to be. It reads an edit script on stdin, matches literal text line by line, checks how many times each hunk matched, and writes every file or none. On success it prints one line counting the hunks and the files it wrote. A Claude Code plugin in this repository adds a skill that teaches agents the script, a hook that blocks the one-off editors, and a hook that tells each subagent how to use splice.
 
 Measured the same way over the 211 splice calls in my personal homelab server's Claude Code sessions through 2026-10-10: 25 (12%) were refused, every refusal was correct and named the fix, every refused edit landed on the next attempt, and none of the 186 edits that landed changed text beyond what its hunk declared. The failure rate is the same; the failures are loud, happen before anything is written, and are the agent's to correct from the message.
 
@@ -54,7 +54,7 @@ The Claude Code plugin, once the binary is on `PATH`:
 /plugin install splice@splice
 ```
 
-The hook runs `splice guard` before every Bash call. Without the binary on `PATH` every call reports a non-blocking hook error, which is the signal to install it.
+One hook runs `splice guard` before every Bash call. The other runs `splice brief` as each subagent starts and adds a short guide to the subagent's context, since a subagent may load neither the skill nor your instruction files. Without the binary on `PATH`, every Bash call reports a non-blocking hook error, which is the signal to install it.
 
 ## Use it from Rust
 
@@ -62,8 +62,8 @@ The program is a thin layer over two libraries, and another program can call the
 
 ```toml
 [dependencies]
-splice = { git = "https://github.com/Danglebary/splice", tag = "v0.6.0" }
-splice-files = { git = "https://github.com/Danglebary/splice", tag = "v0.6.0" }
+splice = { git = "https://github.com/Danglebary/splice", tag = "v0.7.0" }
+splice-files = { git = "https://github.com/Danglebary/splice", tag = "v0.7.0" }
 ```
 
 ```rust
