@@ -87,10 +87,10 @@
       },
       "locked": {
         "lastModified": 1791672609,
-        "narHash": "sha256-9HeCqKTtgjMSYADnMBx5qxb3TFS7Exs5z6qicSRYdNU=",
+        "narHash": "sha256-oZgHNv1KekM49PFtx1rgRSKOlBpCCgxVYc3OuyZQ1tE=",
         "owner": "Danglebary",
         "repo": "tally",
-        "rev": "9e5d5fc1241a0c6d113868f43c3d147668ec3877",
+        "rev": "82c265d901c617e1e259ce502b93f826171a95e0",
         "type": "github"
       },
       "original": {
