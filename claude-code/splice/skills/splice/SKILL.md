@@ -14,14 +14,14 @@ Use it for any edit made from Bash. The Edit tool stays fine for a single change
 Always pass the script as a quoted heredoc (`<<'EOF'`, quotes included), so the shell leaves its content alone, and chain the check with `&&`, never `;`, so it runs only on an edit that landed. Nothing follows the chain: an `echo $?` or a `| grep` after it replaces the exit code Bash reports with its own, and the exit code is the result.
 
 ```bash
-splice <<'EOF' && cargo test -p ledger
-=== crates/ledger/src/store.rs
+splice <<'EOF' && cargo test -p orders
+=== crates/orders/src/store.rs
 @@
  fn open(path: &Path) -> Result<Store, Error> {
 -    let file = File::open(path)?;
 +    let file = File::open(path).map_err(Error::Open)?;
  }
-=== crates/ledger/src/lib.rs
+=== crates/orders/src/lib.rs
 @@ append
 +pub mod store;
 EOF
@@ -111,8 +111,8 @@ Fix the line a compiler error points at, guarded by its content:
 `splice try` applies the script, runs a command, and restores every file afterwards, even when the command fails or is interrupted. It refuses to run the command when a hunk does not match, so a mutation that did not apply never passes for one that survived.
 
 ```bash
-splice try --expect-fail -- cargo test -p ledger <<'EOF'
-=== crates/ledger/src/bound.rs
+splice try --expect-fail -- cargo test -p orders <<'EOF'
+=== crates/orders/src/bound.rs
 @@
 -    if count > LIMIT {
 +    if count >= LIMIT {
@@ -124,7 +124,7 @@ Under `--expect-fail` the exit code is 0 when the command failed (the mutation w
 splice has only the command's exit status, so a command that fails for another reason also counts as caught: a mutation that does not compile exits 0 under `--expect-fail` as readily as one the tests catch. Run the build under `try` first, which must pass, then the tests under `--expect-fail`:
 
 ```bash
-splice try --script mutation.splice -- cargo build --tests -p ledger && splice try --expect-fail --script mutation.splice -- cargo test -p ledger
+splice try --script mutation.splice -- cargo build --tests -p orders && splice try --expect-fail --script mutation.splice -- cargo test -p orders
 ```
 
 The command is run as given, not through a shell, so a pipe cannot change whose status is read; where a shell is wanted, pass `sh -c '...'` and keep the test as its last command.
