@@ -2,7 +2,7 @@
 
 A static Rust binary that applies literal, count-checked edit scripts to text files, and a Claude Code plugin (a skill and two hooks) that routes agents to it. `README.md` says what it is for; `splice --help`, generated from `crates/splice-cli/src/report/mod.rs`, is the grammar.
 
-The engineering style guide at `~/.claude/CLAUDE.md` governs. This file states only what is specific to this repository.
+This file states only what is specific to this repository.
 
 ## Running things
 
