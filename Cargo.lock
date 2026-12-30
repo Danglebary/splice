@@ -388,6 +388,7 @@ dependencies = [
  "regex",
  "serde_json",
  "similar",
+ "splice-files",
 ]
 
 [[package]]

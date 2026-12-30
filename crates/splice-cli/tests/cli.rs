@@ -1,10 +1,10 @@
 use std::fs;
-use std::num::NonZeroUsize;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use splice_cli::report::{self, Landed};
 use support::{Scratch, stderr, stdout};
+
+const BRIEFING: &str = include_str!("../src/hook/briefing.md");
 
 #[cfg(test)]
 mod support {
@@ -177,13 +177,9 @@ mod given_a_script_whose_hunks_all_match {
             "=== a.rs\n@@\n-    old();\n+    new();\n@@\n-fn b() {}\n+fn b() { new(); }\n=== b.md\n@@ append\n+Body.\n",
         );
 
-        let landed = Landed {
-            hunk_count: NonZeroUsize::new(3).unwrap(),
-            file_count: NonZeroUsize::new(2).unwrap(),
-        };
         assert_eq!(output.status.code(), Some(0));
         assert_eq!(stdout(&output), "");
-        assert_eq!(stderr(&output), report::landed(&landed));
+        assert_eq!(stderr(&output), "splice: 3 hunks written to 2 files\n");
         assert_eq!(
             scratch.read("a.rs"),
             "fn a() {\n    new();\n}\n\nfn b() { new(); }\n"
@@ -766,9 +762,7 @@ mod given_the_try_subcommand {
             "=== a.txt\n@@\n-x\n+y\n",
         );
 
-        let interrupted =
-            i32::from(splice_cli::exit_code::SIGNAL_BASE) + signal_hook::consts::SIGINT;
-        assert_eq!(output.status.code(), Some(interrupted));
+        assert_eq!(output.status.code(), Some(130));
     }
 }
 
@@ -888,7 +882,7 @@ mod given_the_brief_subcommand {
         let expected = serde_json::json!({
             "hookSpecificOutput": {
                 "hookEventName": "SubagentStart",
-                "additionalContext": report::SUBAGENT_BRIEF,
+                "additionalContext": BRIEFING,
             },
         });
         assert_eq!(output.status.code(), Some(0));
@@ -922,26 +916,24 @@ mod given_the_brief_subcommand {
 
 #[cfg(test)]
 mod given_the_subagent_briefing {
-    use splice_cli::report::SUBAGENT_BRIEF;
-
     use super::*;
 
     const ROWS: &str = "pub fn rows_max() -> usize {\n    50\n}\n";
     const FETCH: &str = "    retry();\n    wait();\n    retry();\n";
 
     fn example() -> &'static str {
-        let (_, after_fence) = SUBAGENT_BRIEF.split_once("```bash\n").unwrap();
+        let (_, after_fence) = BRIEFING.split_once("```bash\n").unwrap();
         let (block, _) = after_fence.split_once("```").unwrap();
         block
     }
 
     fn code_starting(start: &str) -> &'static str {
-        let mut spans = SUBAGENT_BRIEF.split('`');
+        let mut spans = BRIEFING.split('`');
         spans.find(|span| span.starts_with(start)).unwrap()
     }
 
     fn status_when(case: &str) -> i32 {
-        let (before, _) = SUBAGENT_BRIEF.split_once(&format!(" when {case}")).unwrap();
+        let (before, _) = BRIEFING.split_once(&format!(" when {case}")).unwrap();
         let status = before.rsplit(' ').next().unwrap();
         status.parse().unwrap()
     }

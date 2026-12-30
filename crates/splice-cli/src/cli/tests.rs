@@ -107,3 +107,38 @@ mod given_the_brief_subcommand {
         );
     }
 }
+
+mod given_the_plugin_hooks {
+    use super::*;
+
+    const HOOKS: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../claude-code/splice/hooks/hooks.json"
+    );
+
+    #[test]
+    fn when_read_then_each_event_runs_the_command_that_answers_it() {
+        let text = std::fs::read_to_string(HOOKS).unwrap();
+        let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let mut declared = Vec::new();
+        for (event, groups) in file["hooks"].as_object().unwrap() {
+            for group in groups.as_array().unwrap() {
+                for hook in group["hooks"].as_array().unwrap() {
+                    let line = hook["command"].as_str().unwrap();
+                    let arguments = line.strip_prefix("splice ").unwrap();
+                    let words: Vec<&str> = arguments.split(' ').collect();
+                    let command = parsed(&words);
+                    declared.push((event.as_str(), group["matcher"].as_str(), command));
+                }
+            }
+        }
+
+        assert_eq!(
+            declared,
+            [
+                ("PreToolUse", Some("Bash"), Ok(Command::Guard)),
+                ("SubagentStart", None, Ok(Command::Brief)),
+            ]
+        );
+    }
+}

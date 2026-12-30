@@ -5,7 +5,6 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
-use splice_cli::exit_code;
 
 const BINARY: &str = env!("CARGO_BIN_EXE_splice");
 const SCRATCH_DIRECTORY: &str = env!("CARGO_TARGET_TMPDIR");
@@ -13,12 +12,14 @@ const LINE_COUNTS: [usize; 2] = [1_000, 100_000];
 const SAMPLE_COUNT: usize = 50;
 const WARM_UP_SECONDS: u64 = 1;
 const MEASUREMENT_SECONDS: u64 = 3;
+const CODE_DONE: i32 = 0;
+const CODE_HOOK_BLOCK: i32 = 2;
 
 struct Call {
     name: &'static str,
     arguments: &'static [&'static str],
     input: &'static str,
-    exit_code: u8,
+    exit_code: i32,
 }
 
 const CALLS: [Call; 4] = [
@@ -26,25 +27,25 @@ const CALLS: [Call; 4] = [
         name: "version",
         arguments: &["--version"],
         input: "",
-        exit_code: exit_code::SUCCESS,
+        exit_code: CODE_DONE,
     },
     Call {
         name: "guard-allow",
         arguments: &["guard"],
         input: r#"{"tool_name":"Bash","tool_input":{"command":"ls -la"}}"#,
-        exit_code: exit_code::SUCCESS,
+        exit_code: CODE_DONE,
     },
     Call {
         name: "guard-redirect",
         arguments: &["guard"],
         input: r#"{"tool_name":"Bash","tool_input":{"command":"cargo test --quiet 2>&1 | tail -5"}}"#,
-        exit_code: exit_code::SUCCESS,
+        exit_code: CODE_DONE,
     },
     Call {
         name: "guard-deny",
         arguments: &["guard"],
         input: r#"{"tool_name":"Bash","tool_input":{"command":"python3 -c 'open(\"notes.txt\", \"w\").write(\"text\")'"}}"#,
-        exit_code: exit_code::HOOK_BLOCK,
+        exit_code: CODE_HOOK_BLOCK,
     },
 ];
 
@@ -54,7 +55,7 @@ fn call_by_kind(criterion: &mut Criterion) {
         let code = exit_code_of(call.arguments, call.input);
         assert_eq!(
             code,
-            Some(i32::from(call.exit_code)),
+            Some(call.exit_code),
             "{} exits as it declares",
             call.name
         );
@@ -75,11 +76,7 @@ fn edit_by_length(criterion: &mut Criterion) {
         let script = format!("=== {}\n@@\n-line 1\n+line one\n", path.display());
         write_scratch(&path, &original);
         let code = exit_code_of(&[], &script);
-        assert_eq!(
-            code,
-            Some(i32::from(exit_code::SUCCESS)),
-            "the edit applies"
-        );
+        assert_eq!(code, Some(CODE_DONE), "the edit applies");
         let edited = match fs::read_to_string(&path) {
             Ok(text) => text,
             Err(error) => unreachable!("the edited scratch file reads back: {error}"),

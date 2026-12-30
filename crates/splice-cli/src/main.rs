@@ -1,3 +1,8 @@
+mod cli;
+mod exit_code;
+mod hook;
+mod report;
+
 use std::fs;
 use std::io::{self, Read};
 use std::num::NonZeroUsize;
@@ -5,13 +10,12 @@ use std::process::{self, ExitCode, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use cli::{Command, Options};
+use hook::HookInput;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use splice::guard::{self, Verdict};
 use splice::plan::Plan;
 use splice::script::{self, Script};
-use splice_cli::cli::{self, Command, Options};
-use splice_cli::hook::{self, HookInput};
-use splice_cli::{exit_code, report};
 use splice_files::{ReadFailure, Root, Snapshot, WriteFailure, Written};
 
 const SCRIPT_BYTES_MAX: u64 = 16_777_216;
@@ -221,7 +225,7 @@ fn run_guard() -> u8 {
 }
 
 fn run_brief() -> u8 {
-    let output = hook::hook_output(report::SUBAGENT_BRIEF);
+    let output = hook::hook_output(hook::BRIEFING);
     print!("{output}");
     exit_code::SUCCESS
 }

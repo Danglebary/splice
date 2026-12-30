@@ -73,13 +73,13 @@ mod given_the_readme {
 mod given_the_subagent_briefing {
     use std::collections::BTreeMap;
 
-    use splice::guard::{self, Verdict};
-    use splice_cli::report::SUBAGENT_BRIEF;
-
     use super::support::scripts;
+    use splice::guard::{self, Verdict};
+
+    const BRIEFING: &str = include_str!("../src/hook/briefing.md");
 
     fn briefed_between(start: &str, end: &str) -> &'static str {
-        let (_, after_start) = SUBAGENT_BRIEF.split_once(start).unwrap();
+        let (_, after_start) = BRIEFING.split_once(start).unwrap();
         let (between, _) = after_start.split_once(end).unwrap();
         between
     }
@@ -95,7 +95,7 @@ mod given_the_subagent_briefing {
 
     #[test]
     fn when_its_example_is_parsed_then_it_is_a_valid_script() {
-        let examples = scripts(SUBAGENT_BRIEF);
+        let examples = scripts(BRIEFING);
 
         assert_eq!(examples.len(), 1, "the briefing shows one script");
         for example in &examples {
@@ -106,7 +106,7 @@ mod given_the_subagent_briefing {
     #[test]
     fn when_each_header_it_lists_is_planned_then_it_takes_the_match_counts_the_briefing_says() {
         let declared_count = 2;
-        let listed: Vec<(&str, &str)> = SUBAGENT_BRIEF
+        let listed: Vec<(&str, &str)> = BRIEFING
             .lines()
             .filter_map(|line| line.strip_prefix("- `@@"))
             .map(|rest| rest.split_once("`: ").unwrap())
@@ -189,38 +189,5 @@ mod given_the_subagent_briefing {
             assert_eq!(guard::verdict(&sponged), Verdict::Allow, "{sponged}");
             assert_eq!(guard::verdict(&moved), Verdict::Allow, "{moved}");
         }
-    }
-}
-
-#[cfg(test)]
-mod given_the_plugin_hooks {
-    use splice_cli::cli::{self, Command};
-
-    use super::support::read;
-
-    #[test]
-    fn when_read_then_each_event_runs_the_command_that_answers_it() {
-        let file: serde_json::Value =
-            serde_json::from_str(&read("claude-code/splice/hooks/hooks.json")).unwrap();
-        let mut declared = Vec::new();
-        for (event, groups) in file["hooks"].as_object().unwrap() {
-            for group in groups.as_array().unwrap() {
-                for hook in group["hooks"].as_array().unwrap() {
-                    let line = hook["command"].as_str().unwrap();
-                    let arguments = line.strip_prefix("splice ").unwrap();
-                    let words: Vec<String> = arguments.split(' ').map(str::to_owned).collect();
-                    let command = cli::parse_arguments(&words);
-                    declared.push((event.as_str(), group["matcher"].as_str(), command));
-                }
-            }
-        }
-
-        assert_eq!(
-            declared,
-            [
-                ("PreToolUse", Some("Bash"), Ok(Command::Guard)),
-                ("SubagentStart", None, Ok(Command::Brief)),
-            ]
-        );
     }
 }

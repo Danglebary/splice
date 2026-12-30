@@ -1,3 +1,5 @@
+pub const BRIEFING: &str = include_str!("briefing.md");
+
 pub const ADDITIONAL_CONTEXT_CHARACTERS_MAX: usize = 10_000;
 
 const SUBAGENT_START_EVENT: &str = "SubagentStart";

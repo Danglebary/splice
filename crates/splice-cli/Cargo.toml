@@ -15,9 +15,6 @@ splice-files.workspace = true
 [dev-dependencies]
 criterion.workspace = true
 
-[lib]
-bench = false
-
 [[bin]]
 name = "splice"
 path = "src/main.rs"

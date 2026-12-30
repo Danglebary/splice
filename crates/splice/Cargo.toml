@@ -13,6 +13,7 @@ similar.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
+splice-files.workspace = true
 
 [lib]
 bench = false
