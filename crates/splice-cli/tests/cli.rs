@@ -825,6 +825,39 @@ mod given_the_try_subcommand {
 
         assert_eq!(output.status.code(), Some(130));
     }
+
+    #[test]
+    fn when_run_and_told_to_end_then_the_file_is_restored_and_it_exits_with_the_signal_code() {
+        for (signal, code) in [("TERM", 143), ("HUP", 129)] {
+            let scratch = Scratch::new();
+            scratch.write("a.txt", "x\n");
+            let command = format!("kill -{signal} $PPID; exit 0");
+
+            let output = scratch.run(
+                &["try", "--", "sh", "-c", &command],
+                "=== a.txt\n@@\n-x\n+y\n",
+            );
+
+            assert_eq!(output.status.code(), Some(code), "{signal}");
+            assert_eq!(scratch.read("a.txt"), "x\n", "{signal}");
+        }
+    }
+
+    #[test]
+    fn when_run_with_a_command_that_locks_the_directory_then_the_failed_restore_is_told() {
+        let scratch = Scratch::new();
+        scratch.directory("locked");
+        scratch.write("locked/a.txt", "x\n");
+
+        let output = scratch.run(
+            &["try", "--", "chmod", "555", "locked"],
+            "=== locked/a.txt\n@@\n-x\n+y\n",
+        );
+        scratch.unlock("locked");
+
+        assert_eq!(output.status.code(), Some(3));
+        assert!(stderr(&output).contains("locked/a.txt"));
+    }
 }
 
 mod given_a_file_changed_by_another_process_while_the_diff_is_printed {
@@ -877,6 +910,9 @@ mod given_a_file_changed_by_another_process_while_the_diff_is_printed {
 mod given_the_guard_subcommand {
     use super::*;
 
+    const HOOK_INPUT_BYTES_MAX: usize = 4_194_304;
+    const LONG_COMMAND_LINES: usize = 100_000;
+
     pub fn hook_input(command: &str) -> String {
         let input = serde_json::json!({
             "hook_event_name": "PreToolUse",
@@ -913,6 +949,37 @@ mod given_the_guard_subcommand {
         let output = scratch.run(&["guard"], "not json");
 
         assert_eq!(output.status.code(), Some(1));
+    }
+
+    #[test]
+    fn when_run_over_input_past_the_limit_then_it_reports_a_non_blocking_error() {
+        let scratch = Scratch::new();
+        scratch.write("input", &" ".repeat(HOOK_INPUT_BYTES_MAX + 1));
+
+        let output = scratch.run_after("exec < input", &["guard"], "");
+
+        assert_eq!(output.status.code(), Some(1));
+    }
+
+    #[test]
+    fn when_run_with_a_stdin_that_cannot_be_read_then_it_reports_a_non_blocking_error() {
+        let scratch = Scratch::new();
+
+        let output = scratch.run_after("exec < .", &["guard"], "");
+
+        assert_eq!(output.status.code(), Some(1));
+    }
+
+    #[test]
+    fn when_run_over_a_long_command_that_ends_in_sed_dash_i_then_it_blocks() {
+        let scratch = Scratch::new();
+        let padding = "echo padding\n".repeat(LONG_COMMAND_LINES);
+        let command = format!("{padding}sed -i 's/a/b/' f");
+        scratch.write("input", &hook_input(&command));
+
+        let output = scratch.run_after("exec < input", &["guard"], "");
+
+        assert_eq!(output.status.code(), Some(2));
     }
 }
 

@@ -249,7 +249,7 @@ mod given_a_request_for_help {
 mod given_the_plugin_hooks {
     use super::*;
 
-    const GUARD_SECONDS_MAX: u64 = 10;
+    const HOOK_SECONDS_MAX: u64 = 10;
     const HOOKS: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../claude-code/splice/hooks/hooks.json"
@@ -293,7 +293,19 @@ mod given_the_plugin_hooks {
         let guard = &file["hooks"]["PreToolUse"][0]["hooks"][0];
 
         assert_eq!(guard["onFailure"], "continue");
-        assert!(guard["timeout"].as_u64().unwrap() <= GUARD_SECONDS_MAX);
+    }
+
+    #[test]
+    fn when_read_then_none_may_hold_a_session_up_for_long() {
+        let file = hooks();
+        for groups in file["hooks"].as_object().unwrap().values() {
+            for group in groups.as_array().unwrap() {
+                for hook in group["hooks"].as_array().unwrap() {
+                    let seconds = hook["timeout"].as_u64().unwrap();
+                    assert!(seconds <= HOOK_SECONDS_MAX, "{hook}");
+                }
+            }
+        }
     }
 }
 
