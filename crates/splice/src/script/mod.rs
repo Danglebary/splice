@@ -1,5 +1,9 @@
-use std::collections::HashMap;
-use std::num::NonZeroUsize;
+use alloc::borrow::ToOwned;
+use alloc::collections::BTreeMap;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
+use core::num::NonZeroUsize;
 
 use regex::Regex;
 
@@ -157,7 +161,7 @@ pub enum Fault {
 pub fn parse(text: &str) -> Result<Script, ScriptError> {
     let mut sections: Vec<SectionDraft> = Vec::new();
     let mut draft: Option<HunkDraft> = None;
-    let mut seen: HashMap<String, usize> = HashMap::new();
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     for (index, raw) in text.lines().enumerate() {
         let Some(line) = index.checked_add(1) else {
             unreachable!("a script's line count fits a usize");
@@ -288,7 +292,7 @@ const fn outside_hunk(sections: &[SectionDraft]) -> Fault {
 
 fn add_path(
     sections: &mut Vec<SectionDraft>,
-    seen: &mut HashMap<String, usize>,
+    seen: &mut BTreeMap<String, usize>,
     raw: &str,
     line: usize,
 ) -> Result<(), ScriptError> {

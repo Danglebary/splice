@@ -1,5 +1,9 @@
-use std::collections::BTreeMap;
-use std::ops::Range;
+use alloc::borrow::ToOwned;
+use alloc::collections::BTreeMap;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::ops::Range;
 
 use crate::diff;
 use crate::script::{BlockLine, Expectation, Hunk, Operation, Pattern, Script};

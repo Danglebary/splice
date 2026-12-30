@@ -20,7 +20,7 @@ CI runs `just check` too. The flake's package compiles from the file set `flake.
 
 The repository is a cargo workspace of three packages. The root `Cargo.toml` holds what they share: the version, the dependencies, the lint table, and the profiles.
 
-`crates/splice` is the library `splice`, which does no IO: the script grammar (`script`), matching and splicing one file's text and planning a whole script over a map from each path to its text (`plan`), the diff (`diff`, inside the crate), and the text of its errors, their `Display` (`error_text`). A `Script` comes from `script::parse` alone, so no caller builds one the planner cannot take.
+`crates/splice` is the library `splice`, which does no IO, since the compiler gives its own code no standard library: the script grammar (`script`), matching and splicing one file's text and planning a whole script over a map from each path to its text (`plan`), the diff (`diff`, inside the crate), and the text of its errors, their `Display` (`error_text`). A `Script` comes from `script::parse` alone, so no caller builds one the planner cannot take.
 
 `crates/splice-files` is the library `splice_files`, on the standard library alone: `Root::read` takes paths and returns a `Snapshot` or what stopped it, `Snapshot::write` replaces every file or none and reads each back, and `Written::restore` puts every file back and removes the files and directories the write made. It prints nothing, reads neither the environment nor the working directory, and picks no exit code; each failure is a type a caller matches on, its `Display` in `error_text`.
 
