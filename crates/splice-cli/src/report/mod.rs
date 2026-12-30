@@ -65,6 +65,7 @@ Exit status:
    0  every file written
    1  refused: a hunk did not match as declared, a path is no file splice edits, or a
       file changed while splice ran, and nothing was written
+   2  under guard alone: the command is blocked
    3  reading or writing a file failed, or the diff could not be printed; stderr names
       any file left changed
   64  the script or the arguments are malformed, and nothing was written
