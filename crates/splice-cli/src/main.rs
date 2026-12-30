@@ -3,14 +3,15 @@ mod exit;
 mod hook;
 mod report;
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read};
 use std::num::NonZeroUsize;
-use std::process::{self, ExitCode, ExitStatus, Stdio};
+use std::process::{self, ExitCode, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use cli::{Command, Options};
+use cli::{Answer, Apply, Command, ScriptSource, Try};
 use exit::Exit;
 use hook::HookInput;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
@@ -24,30 +25,29 @@ const HOOK_INPUT_BYTES_MAX: u64 = 4_194_304;
 const NO_SIGNAL: usize = 0;
 
 fn main() -> ExitCode {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let exit = match cli::parse_arguments(&arguments) {
-        Ok(Command::Help) => {
-            print!("{}", report::HELP);
+    let arguments: Vec<OsString> = std::env::args_os().collect();
+    let answer = cli::answer(&arguments);
+    let exit = match answer {
+        Answer::Display { text } => {
+            print!("{text}");
             Exit::Done
         }
-        Ok(Command::Version) => {
-            println!("splice {}", env!("CARGO_PKG_VERSION"));
-            Exit::Done
-        }
-        Ok(Command::Guard) => run_guard(),
-        Ok(Command::Brief) => run_brief(),
-        Ok(Command::Apply(options)) => run_apply(&options),
-        Ok(Command::Try {
-            options,
-            expect_failure,
-            program,
-        }) => run_try(&options, expect_failure, &program),
-        Err(fault) => {
-            eprint!("{}", report::usage_fault(&fault));
+        Answer::Usage { text } => {
+            eprint!("{text}");
             Exit::Usage
         }
+        Answer::Run { command } => run(&command),
     };
     ExitCode::from(exit)
+}
+
+fn run(command: &Command) -> Exit {
+    match command {
+        Command::Apply(apply) => run_apply(apply),
+        Command::Try(attempt) => run_try(attempt),
+        Command::Guard => run_guard(),
+        Command::Brief => run_brief(),
+    }
 }
 
 struct Edit {
@@ -56,15 +56,15 @@ struct Edit {
     plan: Plan,
 }
 
-fn run_apply(options: &Options) -> Exit {
-    let edit = match load_edit(options) {
+fn run_apply(apply: &Apply) -> Exit {
+    let edit = match load_edit(&apply.options.script) {
         Ok(edit) => edit,
         Err(failed) => return failed,
     };
-    if options.diff || options.dry_run {
+    if apply.options.diff || apply.dry_run {
         print!("{}", edit.plan.diff());
     }
-    if options.dry_run {
+    if apply.dry_run {
         return Exit::Done;
     }
     match edit.snapshot.write(&edit.plan.texts()) {
@@ -93,19 +93,19 @@ fn landed_of(script: &Script) -> report::Landed {
     }
 }
 
-fn run_try(options: &Options, expect_failure: bool, program: &[String]) -> Exit {
-    let edit = match load_edit(options) {
+fn run_try(attempt: &Try) -> Exit {
+    let edit = match load_edit(&attempt.options.script) {
         Ok(edit) => edit,
         Err(failed) => return failed,
     };
-    let Some((name, arguments)) = program.split_first() else {
+    let Some((name, arguments)) = attempt.program.split_first() else {
         unreachable!("the grammar refuses `try` without a program");
     };
     let interruption = match register_interruption() {
         Ok(interruption) => interruption,
         Err(failed) => return failed,
     };
-    if options.diff {
+    if attempt.options.diff {
         print!("{}", edit.plan.diff());
     }
     let written = match edit.snapshot.write(&edit.plan.texts()) {
@@ -132,7 +132,13 @@ fn run_try(options: &Options, expect_failure: bool, program: &[String]) -> Exit 
     let Some(status) = status else {
         unreachable!("the command runs unless an interrupt came before it");
     };
-    command_outcome(name, status, expect_failure)
+    match status {
+        Ok(status) => exit::command_ended(status, attempt.expect_fail),
+        Err(error) => {
+            eprint!("{}", report::program_failure(name, &error));
+            exit::command_not_started(error.kind())
+        }
+    }
 }
 
 fn abandon(failure: WriteFailure) -> Exit {
@@ -183,16 +189,6 @@ fn register_interruption() -> Result<Arc<AtomicUsize>, Exit> {
     Ok(interruption)
 }
 
-fn command_outcome(name: &str, status: io::Result<ExitStatus>, expect_failure: bool) -> Exit {
-    match status {
-        Ok(status) => exit::command_ended(status, expect_failure),
-        Err(error) => {
-            eprint!("{}", report::program_failure(name, &error));
-            exit::command_not_started(error.kind())
-        }
-    }
-}
-
 fn run_guard() -> Exit {
     let input = match read_bounded(io::stdin().lock(), HOOK_INPUT_BYTES_MAX) {
         Ok(Some(input)) => input,
@@ -231,8 +227,8 @@ fn run_brief() -> Exit {
     Exit::Done
 }
 
-fn load_edit(options: &Options) -> Result<Edit, Exit> {
-    let script = read_script(options)?;
+fn load_edit(source: &ScriptSource) -> Result<Edit, Exit> {
+    let script = read_script(source)?;
     let directory = std::env::current_dir().map_err(|error| {
         eprint!("{}", report::working_directory_unreadable(&error));
         Exit::Fault
@@ -256,10 +252,12 @@ fn load_edit(options: &Options) -> Result<Edit, Exit> {
     })
 }
 
-fn read_script(options: &Options) -> Result<Script, Exit> {
-    let read = match &options.script {
-        Some(path) => fs::File::open(path).and_then(|file| read_bounded(file, SCRIPT_BYTES_MAX)),
-        None => read_bounded(io::stdin().lock(), SCRIPT_BYTES_MAX),
+fn read_script(source: &ScriptSource) -> Result<Script, Exit> {
+    let read = match source {
+        ScriptSource::File(path) => {
+            fs::File::open(path).and_then(|file| read_bounded(file, SCRIPT_BYTES_MAX))
+        }
+        ScriptSource::StandardInput => read_bounded(io::stdin().lock(), SCRIPT_BYTES_MAX),
     };
     let bytes = match read {
         Ok(Some(bytes)) => bytes,
@@ -271,9 +269,9 @@ fn read_script(options: &Options) -> Result<Script, Exit> {
             return Err(Exit::Usage);
         }
         Err(error) => {
-            let detail = match &options.script {
-                Some(path) => format!("{path}: {error}"),
-                None => error.to_string(),
+            let detail = match source {
+                ScriptSource::File(path) => format!("{}: {error}", path.display()),
+                ScriptSource::StandardInput => error.to_string(),
             };
             eprint!("{}", report::script_unreadable(&detail));
             return Err(Exit::Fault);

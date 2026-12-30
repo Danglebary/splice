@@ -938,7 +938,7 @@ mod given_the_brief_subcommand {
 
         assert_eq!(output.status.code(), Some(64));
         assert_eq!(stdout(&output), "");
-        assert!(stderr(&output).contains("run `splice brief` without `Explore`"));
+        assert!(stderr(&output).contains("Explore"));
     }
 }
 

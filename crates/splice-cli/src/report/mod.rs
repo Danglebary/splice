@@ -1,4 +1,5 @@
 use std::error::Error;
+use std::ffi::OsStr;
 use std::num::NonZeroUsize;
 
 use splice::guard::Offense;
@@ -9,26 +10,9 @@ use splice_files::{
     StaleFile, WriteFailure,
 };
 
-use crate::cli::UsageFault;
 use crate::hook::HookInputFault;
 
-pub const HELP: &str = "\
-splice: apply literal, count-checked edits to text files, all of them or none.
-
-Usage:
-  splice [--diff] [--dry-run] [--script PATH]
-      Apply the script read from stdin, or from PATH; `-` is stdin.
-  splice try [--expect-fail] [--diff] [--script PATH] -- COMMAND [ARGS...]
-      Apply the script, run COMMAND, then restore every file it touched. --expect-fail
-      exits 0 when COMMAND fails, for any reason, and 4 when it passes.
-  splice guard
-      Claude Code PreToolUse hook: reads the hook's JSON on stdin and blocks a Bash
-      command that edits a file through sed -i, perl -i, a Python or Node write, or a
-      rewrite moved over the original.
-  splice brief
-      Claude Code SubagentStart hook: prints the JSON that tells a starting subagent how
-      to edit files with splice.
-
+pub const GRAMMAR: &str = "\
 A script that lands prints one line on stderr counting its hunks and the files they
 were written to; --dry-run and try, which leave every file as it was, print none.
 --diff prints the diff of what was written; --dry-run prints the diff and writes
@@ -78,11 +62,11 @@ context line, `-` a blank removed line, `+` a blank added line. A line with no m
 at all is dropped at a hunk's edges and is a blank context line inside it.
 
 Exit status:
-  0  every file written
-  1  refused: a hunk did not match as declared, a path is no file splice edits, or a
-     file changed while splice ran, and nothing was written
-  3  reading or writing a file failed; stderr names any file left changed
-  64 the script or the arguments are malformed, and nothing was written
+   0  every file written
+   1  refused: a hunk did not match as declared, a path is no file splice edits, or a
+      file changed while splice ran, and nothing was written
+   3  reading or writing a file failed; stderr names any file left changed
+  64  the script or the arguments are malformed, and nothing was written
   Under try: the command's own status; with --expect-fail, 0 when the command failed
   and 4 when it passed. Interrupted, 128 plus the signal's number, whatever the
   command did.
@@ -210,23 +194,6 @@ fn line(error: &impl Error) -> String {
 }
 
 #[must_use]
-pub fn usage_fault(fault: &UsageFault) -> String {
-    let detail = match fault {
-        UsageFault::UnknownArgument(argument) => format!("unknown argument `{argument}`"),
-        UsageFault::MissingValue(flag) => format!("`{flag}` needs a value"),
-        UsageFault::MissingProgram => "`try` needs a command after `--`".to_owned(),
-        UsageFault::DryRunUnderTry => {
-            "`--dry-run` does not combine with `try`, which runs the command".to_owned()
-        }
-        UsageFault::ExpectFailureOutsideTry => "`--expect-fail` belongs to `try`".to_owned(),
-        UsageFault::BriefArgument(argument) => {
-            format!("`brief` takes no arguments; run `splice brief` without `{argument}`")
-        }
-    };
-    format!("splice: {detail}; `splice --help` prints the grammar\n")
-}
-
-#[must_use]
 pub fn script_unreadable(detail: &str) -> String {
     format!("splice: could not read the script: {detail}\n")
 }
@@ -242,7 +209,8 @@ pub fn signal_handler_failure(error: &std::io::Error) -> String {
 }
 
 #[must_use]
-pub fn program_failure(program: &str, error: &std::io::Error) -> String {
+pub fn program_failure(program: &OsStr, error: &std::io::Error) -> String {
+    let program = program.display();
     format!("splice: could not run `{program}`: {error}; the files are restored\n")
 }
 

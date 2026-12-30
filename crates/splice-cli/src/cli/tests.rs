@@ -1,8 +1,58 @@
+use std::os::unix::ffi::OsStringExt;
+
 use super::*;
 
-fn parsed(words: &[&str]) -> Result<Command, UsageFault> {
-    let arguments: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
-    parse_arguments(&arguments)
+fn parsed(words: &[&str]) -> Answer {
+    let mut arguments = vec![OsString::from(TOOL)];
+    arguments.extend(words.iter().map(OsString::from));
+    answer(&arguments)
+}
+
+fn run(command: Command) -> Answer {
+    Answer::Run { command }
+}
+
+fn refusal(words: &[&str]) -> String {
+    match parsed(words) {
+        Answer::Usage { text } => text,
+        other => panic!("{words:?} is not refused: {other:?}"),
+    }
+}
+
+fn help(words: &[&str]) -> String {
+    match parsed(words) {
+        Answer::Display { text } => text,
+        other => panic!("{words:?} prints no help: {other:?}"),
+    }
+}
+
+const fn from_stdin() -> Options {
+    Options {
+        diff: false,
+        script: ScriptSource::StandardInput,
+    }
+}
+
+fn from_file(path: &str) -> Options {
+    Options {
+        diff: false,
+        script: ScriptSource::File(PathBuf::from(path)),
+    }
+}
+
+const fn applied(options: Options) -> Command {
+    Command::Apply(Apply {
+        options,
+        dry_run: false,
+    })
+}
+
+fn tried(program: &[&str]) -> Command {
+    Command::Try(Try {
+        options: from_stdin(),
+        expect_fail: false,
+        program: program.iter().map(OsString::from).collect(),
+    })
 }
 
 mod given_no_subcommand {
@@ -10,53 +60,81 @@ mod given_no_subcommand {
 
     #[test]
     fn when_parsed_holding_no_argument_then_it_applies_from_stdin_quietly() {
-        assert_eq!(parsed(&[]), Ok(Command::Apply(Options::default())));
+        assert_eq!(parsed(&[]), run(applied(from_stdin())));
     }
 
     #[test]
     fn when_parsed_holding_diff_and_a_script_path_then_both_are_set() {
         let options = Options {
             diff: true,
-            dry_run: false,
-            script: Some("edits.splice".to_owned()),
+            ..from_file("edits.splice")
         };
 
         assert_eq!(
             parsed(&["--diff", "--script", "edits.splice"]),
-            Ok(Command::Apply(options))
+            run(applied(options))
         );
     }
 
     #[test]
     fn when_parsed_holding_script_without_a_path_then_it_is_refused() {
-        assert_eq!(
-            parsed(&["--script"]),
-            Err(UsageFault::MissingValue("--script".to_owned()))
-        );
+        assert!(refusal(&["--script"]).contains("--script"));
     }
 
     #[test]
     fn when_parsed_holding_a_dash_as_the_script_path_then_the_script_is_read_from_stdin() {
+        assert_eq!(parsed(&["--script", "-"]), run(applied(from_stdin())));
+    }
+
+    #[test]
+    fn when_parsed_holding_the_script_path_after_an_equals_sign_then_it_is_set() {
         assert_eq!(
-            parsed(&["--script", "-"]),
-            Ok(Command::Apply(Options::default()))
+            parsed(&["--script=edits.splice"]),
+            run(applied(from_file("edits.splice")))
+        );
+    }
+
+    #[test]
+    fn when_parsed_holding_a_script_path_that_starts_with_a_hyphen_then_it_is_a_path() {
+        assert_eq!(
+            parsed(&["--script", "--diff"]),
+            run(applied(from_file("--diff")))
+        );
+    }
+
+    #[test]
+    fn when_parsed_holding_an_option_twice_then_the_last_one_counts() {
+        let options = Options {
+            diff: true,
+            ..from_file("last.splice")
+        };
+
+        assert_eq!(
+            parsed(&[
+                "--diff",
+                "--script",
+                "first.splice",
+                "--diff",
+                "--script",
+                "last.splice"
+            ]),
+            run(applied(options))
         );
     }
 
     #[test]
     fn when_parsed_holding_an_unknown_flag_then_it_is_refused() {
-        assert_eq!(
-            parsed(&["-i"]),
-            Err(UsageFault::UnknownArgument("-i".to_owned()))
-        );
+        assert!(refusal(&["-i"]).contains("'-i'"));
+    }
+
+    #[test]
+    fn when_parsed_holding_a_file_then_it_is_refused() {
+        assert!(refusal(&["src/lib.rs"]).contains("'src/lib.rs'"));
     }
 
     #[test]
     fn when_parsed_holding_expect_fail_then_it_is_refused_outside_try() {
-        assert_eq!(
-            parsed(&["--expect-fail"]),
-            Err(UsageFault::ExpectFailureOutsideTry)
-        );
+        assert!(refusal(&["--expect-fail"]).contains("--expect-fail"));
     }
 }
 
@@ -67,44 +145,95 @@ mod given_the_try_subcommand {
     fn when_parsed_with_a_program_after_the_separator_then_the_program_keeps_its_own_flags() {
         let command = parsed(&["try", "--expect-fail", "--", "cargo", "test", "--quiet"]);
 
+        let expected = Command::Try(Try {
+            options: from_stdin(),
+            expect_fail: true,
+            program: ["cargo", "test", "--quiet"].map(OsString::from).to_vec(),
+        });
+        assert_eq!(command, run(expected));
+    }
+
+    #[test]
+    fn when_parsed_with_a_second_separator_then_the_program_keeps_it() {
         assert_eq!(
-            command,
-            Ok(Command::Try {
-                options: Options::default(),
-                expect_failure: true,
-                program: vec!["cargo".to_owned(), "test".to_owned(), "--quiet".to_owned()],
-            })
+            parsed(&["try", "--", "cargo", "test", "--", "--nocapture"]),
+            run(tried(&["cargo", "test", "--", "--nocapture"]))
         );
+    }
+
+    #[test]
+    fn when_parsed_with_an_argument_that_is_not_utf_8_then_the_program_keeps_it() {
+        let argument = OsString::from_vec(vec![b'f', 0xff]);
+        let words = ["splice", "try", "--", "cat"].map(OsString::from);
+        let mut arguments = words.to_vec();
+        arguments.push(argument.clone());
+
+        let expected = Command::Try(Try {
+            options: from_stdin(),
+            expect_fail: false,
+            program: vec![OsString::from("cat"), argument],
+        });
+        assert_eq!(answer(&arguments), run(expected));
     }
 
     #[test]
     fn when_parsed_without_a_program_then_it_is_refused() {
-        assert_eq!(parsed(&["try", "--"]), Err(UsageFault::MissingProgram));
+        assert!(refusal(&["try", "--"]).contains("COMMAND"));
+    }
+
+    #[test]
+    fn when_parsed_with_a_program_and_no_separator_then_it_is_refused() {
+        assert!(refusal(&["try", "cargo", "test"]).contains("'cargo'"));
     }
 
     #[test]
     fn when_parsed_holding_dry_run_then_it_is_refused() {
-        assert_eq!(
-            parsed(&["try", "--dry-run", "--", "true"]),
-            Err(UsageFault::DryRunUnderTry)
-        );
+        assert!(refusal(&["try", "--dry-run", "--", "true"]).contains("--dry-run"));
+    }
+
+    #[test]
+    fn when_parsed_after_an_option_then_it_is_refused() {
+        assert!(refusal(&["--diff", "try", "--", "true"]).contains("--diff"));
     }
 }
 
-mod given_the_brief_subcommand {
+mod given_a_hook_subcommand {
     use super::*;
 
     #[test]
-    fn when_parsed_alone_then_it_is_the_subagent_hook_command() {
-        assert_eq!(parsed(&["brief"]), Ok(Command::Brief));
+    fn when_parsed_alone_then_it_is_the_command_of_its_hook() {
+        assert_eq!(parsed(&["guard"]), run(Command::Guard));
+        assert_eq!(parsed(&["brief"]), run(Command::Brief));
     }
 
     #[test]
     fn when_parsed_holding_an_argument_then_it_is_refused() {
-        assert_eq!(
-            parsed(&["brief", "Explore"]),
-            Err(UsageFault::BriefArgument("Explore".to_owned()))
-        );
+        assert!(refusal(&["guard", "Bash"]).contains("'Bash'"));
+        assert!(refusal(&["brief", "Explore"]).contains("'Explore'"));
+    }
+}
+
+mod given_a_request_for_help {
+    use super::*;
+
+    #[test]
+    fn when_parsed_at_the_root_then_the_grammar_stands_below_the_usage() {
+        for words in [["--help"], ["-h"], ["help"]] {
+            let text = help(&words);
+            let (above, _) = text.split_once(report::GRAMMAR.trim_end()).unwrap();
+
+            assert!(above.contains("Usage: splice"), "{words:?}: {above}");
+        }
+    }
+
+    #[test]
+    fn when_parsed_under_try_then_its_own_usage_is_printed() {
+        for words in [["try", "--help"], ["help", "try"]] {
+            let text = help(&words);
+
+            assert!(text.contains("Usage: splice try"), "{words:?}: {text}");
+            assert!(text.contains("--expect-fail"), "{words:?}: {text}");
+        }
     }
 }
 
@@ -136,8 +265,8 @@ mod given_the_plugin_hooks {
         assert_eq!(
             declared,
             [
-                ("PreToolUse", Some("Bash"), Ok(Command::Guard)),
-                ("SubagentStart", None, Ok(Command::Brief)),
+                ("PreToolUse", Some("Bash"), run(Command::Guard)),
+                ("SubagentStart", None, run(Command::Brief)),
             ]
         );
     }
