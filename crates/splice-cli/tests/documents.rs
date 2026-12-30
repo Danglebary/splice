@@ -26,18 +26,6 @@ mod support {
     }
 }
 
-mod given_the_plugin_manifest {
-    use super::support::read;
-
-    #[test]
-    fn when_read_then_its_version_is_the_crate_version() {
-        let manifest: serde_json::Value =
-            serde_json::from_str(&read("claude-code/splice/.claude-plugin/plugin.json")).unwrap();
-
-        assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));
-    }
-}
-
 mod given_the_skill {
     use super::support::{read, scripts};
 

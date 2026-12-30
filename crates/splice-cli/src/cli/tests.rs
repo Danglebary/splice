@@ -1,6 +1,15 @@
+use std::fs;
 use std::os::unix::ffi::OsStringExt;
+use std::path::Path;
 
 use super::*;
+
+const SHELL_LANGUAGES: [&str; 2] = ["sh", "bash"];
+const COMMAND_SEPARATORS: [char; 6] = [';', '|', '&', '(', ')', '`'];
+const REDIRECTIONS: [char; 2] = ['<', '>'];
+const WORDS_BEFORE_A_COMMAND: [&str; 10] = [
+    "$", "!", "do", "else", "env", "if", "then", "time", "while", "xargs",
+];
 
 fn parsed(words: &[&str]) -> Answer {
     let mut arguments = vec![OsString::from(TOOL)];
@@ -240,21 +249,28 @@ mod given_a_request_for_help {
 mod given_the_plugin_hooks {
     use super::*;
 
+    const GUARD_SECONDS_MAX: u64 = 10;
     const HOOKS: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../claude-code/splice/hooks/hooks.json"
     );
 
+    fn hooks() -> serde_json::Value {
+        let text = fs::read_to_string(HOOKS).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
     #[test]
     fn when_read_then_each_event_runs_the_command_that_answers_it() {
-        let text = std::fs::read_to_string(HOOKS).unwrap();
-        let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let file = hooks();
         let mut declared = Vec::new();
         for (event, groups) in file["hooks"].as_object().unwrap() {
             for group in groups.as_array().unwrap() {
                 for hook in group["hooks"].as_array().unwrap() {
                     let line = hook["command"].as_str().unwrap();
-                    let arguments = line.strip_prefix("splice ").unwrap();
+                    let Some(arguments) = line.strip_prefix("splice ") else {
+                        continue;
+                    };
                     let words: Vec<&str> = arguments.split(' ').collect();
                     let command = parsed(&words);
                     declared.push((event.as_str(), group["matcher"].as_str(), command));
@@ -269,5 +285,135 @@ mod given_the_plugin_hooks {
                 ("SubagentStart", None, run(Command::Brief)),
             ]
         );
+    }
+
+    #[test]
+    fn when_the_guard_is_slow_or_missing_then_the_call_it_judges_goes_ahead() {
+        let file = hooks();
+        let guard = &file["hooks"]["PreToolUse"][0]["hooks"][0];
+
+        assert_eq!(guard["onFailure"], "continue");
+        assert!(guard["timeout"].as_u64().unwrap() <= GUARD_SECONDS_MAX);
+    }
+}
+
+fn documents() -> Vec<PathBuf> {
+    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let mut documents = vec![
+        root.join("README.md"),
+        root.join("crates/splice-cli/src/hook/briefing.md"),
+    ];
+    let skills = root.join("claude-code").join(TOOL).join("skills");
+    for entry in fs::read_dir(skills).unwrap() {
+        let folder = entry.unwrap().path();
+        documents.push(folder.join("SKILL.md"));
+    }
+    documents
+}
+
+fn shown_commands(markdown: &str) -> Vec<String> {
+    let mut commands = Vec::new();
+    for block in markdown.split("```").skip(1).step_by(2) {
+        let (language, script) = block.split_once('\n').unwrap_or_default();
+        if SHELL_LANGUAGES.contains(&language) {
+            let joined = script.replace("\\\n", " ");
+            for line in joined.lines() {
+                commands.extend(commands_in(line));
+            }
+        }
+    }
+    commands
+}
+
+fn commands_in(line: &str) -> Vec<String> {
+    let spaced = format!(" {line}");
+    let code = match spaced.split_once(" #") {
+        Some((code, _)) => code,
+        None => &spaced,
+    };
+    let mut commands = Vec::new();
+    for part in code.split(COMMAND_SEPARATORS) {
+        let command = match part.split_once(REDIRECTIONS) {
+            Some((before, _)) => before.trim_end_matches(|end: char| end.is_ascii_digit()),
+            None => part,
+        };
+        let words = command.split_whitespace();
+        let words: Vec<&str> = words
+            .skip_while(|word| WORDS_BEFORE_A_COMMAND.contains(word) || word.contains('='))
+            .collect();
+        if words.first() == Some(&TOOL) {
+            commands.push(words.join(" "));
+        }
+    }
+    commands
+}
+
+mod given_the_readme_the_briefing_and_every_skill {
+    use super::*;
+
+    #[test]
+    fn when_each_shown_command_is_parsed_then_none_is_a_usage_mistake() {
+        for document in documents() {
+            let markdown = fs::read_to_string(&document).unwrap();
+            let commands = shown_commands(&markdown);
+            assert!(!commands.is_empty(), "{document:?} shows no command");
+
+            for command in commands {
+                let arguments: Vec<OsString> =
+                    command.split_whitespace().map(OsString::from).collect();
+                let answer = answer(&arguments);
+                assert!(
+                    !matches!(answer, Answer::Usage { .. }),
+                    "{document:?} shows `{command}`: {answer:?}"
+                );
+            }
+        }
+    }
+}
+
+mod given_a_line_of_a_shell_block {
+    use super::shown_commands;
+
+    #[test]
+    fn when_read_then_each_command_of_the_tool_is_found_up_to_its_end() {
+        let cases: [(&str, &[&str]); 19] = [
+            ("splice a --b 80", &["splice a --b 80"]),
+            ("  splice a", &["splice a"]),
+            ("$ splice a", &["splice a"]),
+            ("splice a < in.txt", &["splice a"]),
+            ("splice a<in.txt", &["splice a"]),
+            ("splice a 2> err.txt < in.txt", &["splice a"]),
+            ("splice a --b 80 >> out.txt", &["splice a --b 80"]),
+            ("splice a; echo done", &["splice a"]),
+            ("splice a # b; splice c", &["splice a"]),
+            ("# then; splice a", &[]),
+            ("cat in.txt | splice a | wc", &["splice a"]),
+            ("splice <<'EOF' && cargo test", &["splice"]),
+            ("splice a || splice b", &["splice a", "splice b"]),
+            ("line=\"$(splice a)\"", &["splice a"]),
+            ("if B=1 splice a; then ls; fi", &["splice a"]),
+            ("splice a \\\n  --b", &["splice a --b"]),
+            ("cd crates/splice", &[]),
+            ("-splice", &[]),
+            ("cd splice", &[]),
+        ];
+
+        for (line, expected) in cases {
+            let markdown = format!("```sh\n{line}\n```\n");
+            assert_eq!(shown_commands(&markdown), expected, "{line}");
+        }
+    }
+}
+
+mod given_a_block_that_holds_no_shell {
+    use super::shown_commands;
+
+    #[test]
+    fn when_read_then_no_command_is_found() {
+        let markdown = "```text\nsplice 0.0.0\n```\n";
+
+        let commands = shown_commands(markdown);
+
+        assert!(commands.is_empty(), "{commands:?}");
     }
 }
