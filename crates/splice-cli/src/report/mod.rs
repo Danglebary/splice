@@ -65,7 +65,8 @@ Exit status:
    0  every file written
    1  refused: a hunk did not match as declared, a path is no file splice edits, or a
       file changed while splice ran, and nothing was written
-   3  reading or writing a file failed; stderr names any file left changed
+   3  reading or writing a file failed, or the diff could not be printed; stderr names
+      any file left changed
   64  the script or the arguments are malformed, and nothing was written
   Under try: the command's own status; with --expect-fail, 0 when the command failed
   and 4 when it passed. Interrupted, 128 plus the signal's number, whatever the
@@ -201,6 +202,20 @@ pub fn script_unreadable(detail: &str) -> String {
 #[must_use]
 pub fn working_directory_unreadable(error: &std::io::Error) -> String {
     format!("splice: could not read the working directory: {error}\n{NOTHING_WRITTEN}")
+}
+
+#[must_use]
+pub fn diff_unprinted(error: &std::io::Error) -> String {
+    format!(
+        "splice: could not print the diff: {error}; send standard output where all of it can be written\n{NOTHING_WRITTEN}"
+    )
+}
+
+#[must_use]
+pub fn answer_unprinted(error: &std::io::Error) -> String {
+    format!(
+        "splice: could not print the answer: {error}; send standard output where all of it can be written\n"
+    )
 }
 
 #[must_use]

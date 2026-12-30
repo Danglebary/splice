@@ -95,7 +95,7 @@ splice takes no lock. A file that changed after it was read is refused, up to th
 | --- | --- |
 | 0 | every file written |
 | 1 | a hunk did not match as declared, a path is no file splice edits, or a file changed while splice ran; nothing written |
-| 3 | reading or writing a file failed; stderr names any file left changed |
+| 3 | reading or writing a file failed, or the diff could not be printed; stderr names any file left changed |
 | 64 | the script or the arguments are malformed; nothing written |
 
 `splice try` exits with the command's own status, or under `--expect-fail` with 0 when the command failed and 4 when it passed. An interrupted `splice try` exits with 128 plus the signal's number, whatever the command did.
