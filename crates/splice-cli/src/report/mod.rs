@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::num::NonZeroUsize;
 
+use splice::guard::Offense;
 use splice::plan::PlanError;
 use splice::script::ScriptError;
 use splice_files::{
@@ -9,7 +10,6 @@ use splice_files::{
 };
 
 use crate::cli::UsageFault;
-use crate::guard::Offense;
 use crate::hook::HookInputFault;
 
 pub const HELP: &str = "\

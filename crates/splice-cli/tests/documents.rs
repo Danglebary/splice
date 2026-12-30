@@ -73,7 +73,7 @@ mod given_the_readme {
 mod given_the_subagent_briefing {
     use std::collections::BTreeMap;
 
-    use splice_cli::guard::{self, Verdict};
+    use splice::guard::{self, Verdict};
     use splice_cli::report::SUBAGENT_BRIEF;
 
     use super::support::scripts;

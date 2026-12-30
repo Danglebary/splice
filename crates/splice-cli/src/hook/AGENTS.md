@@ -8,7 +8,7 @@ What Claude Code does with a hook is documented at <https://code.claude.com/docs
 
 - **Input:** one JSON object on standard input. `hook_input` reads `tool_name` and, for `Bash`, `tool_input.command`, and nothing else.
 - **Answer:** exit code 0 lets the call go ahead. Exit code 2 blocks it, and Claude reads standard error as the reason. After any other code the call goes ahead and the user sees an error, so a change in what Claude Code sends never stops every Bash call.
-- **Verdict:** `guard::verdict` takes the command and decides. It is narrow on purpose: editors in place, file writes in an interpreter's own code (its quoted words, a heredoc fed to it, or a heredoc written to the file it runs), a heredoc that is a script carrying either, and a rewrite moved over a file the command line also names, unless `jq` or `yq` made it. Widen it only against real commands, as `AGENTS.md` at the root says.
+- **Verdict:** `splice::guard::verdict`, in the library, takes the command and decides. It is narrow on purpose: editors in place, file writes in an interpreter's own code (its quoted words, a heredoc fed to it, or a heredoc written to the file it runs), a heredoc that is a script carrying either, and a rewrite moved over a file the command line also names, unless `jq` or `yq` made it. Widen it only against real commands, as `AGENTS.md` at the root says.
 
 ## `splice brief`, as each subagent starts
 

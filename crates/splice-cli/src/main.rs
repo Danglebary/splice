@@ -6,10 +6,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+use splice::guard::{self, Verdict};
 use splice::plan::Plan;
 use splice::script::{self, Script};
 use splice_cli::cli::{self, Command, Options};
-use splice_cli::guard::{self, Verdict};
 use splice_cli::hook::{self, HookInput};
 use splice_cli::{exit_code, report};
 use splice_files::{ReadFailure, Root, Snapshot, WriteFailure, Written};

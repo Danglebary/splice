@@ -20,7 +20,7 @@ CI runs `just check` too. The flake's package compiles from the file set `flake.
 
 The repository is a cargo workspace of three packages. The root `Cargo.toml` holds what they share: the version, the dependencies, the lint table, and the profiles.
 
-`crates/splice` is the library `splice`, which does no IO, since the compiler gives its own code no standard library: the script grammar (`script`), matching and splicing one file's text and planning a whole script over a map from each path to its text (`plan`), the diff (`diff`, inside the crate), and the text of its errors, their `Display` (`error_text`). A `Script` comes from `script::parse` alone, so no caller builds one the planner cannot take.
+`crates/splice` is the library `splice`, which does no IO, since the compiler gives its own code no standard library: the script grammar (`script`), matching and splicing one file's text and planning a whole script over a map from each path to its text (`plan`), the diff (`diff`, inside the crate), the verdict on a Bash command that may edit a file another way (`guard`), and the text of its errors, their `Display` (`error_text`). A `Script` comes from `script::parse` alone, so no caller builds one the planner cannot take.
 
 `crates/splice-files` is the library `splice_files`, on the standard library alone: `Root::read` takes paths and returns a `Snapshot` or what stopped it, `Snapshot::write` replaces every file or none and reads each back, and `Written::restore` puts every file back and removes the files and directories the write made. It prints nothing, reads neither the environment nor the working directory, and picks no exit code; each failure is a type a caller matches on, its `Display` in `error_text`.
 
@@ -30,7 +30,7 @@ Before staging anything, and again once everything is staged, `Snapshot::write` 
 
 `splice` and `splice-files` know nothing of each other: only paths and text pass between them, through the program using both. The text of either's errors carries no `splice: ` prefix and no trailing newline.
 
-`crates/splice-cli` is the program: the library `splice_cli`, which its tests and benches import, and the binary `splice`. The library does no IO: the argument grammar (`cli`), the verdict on a Bash command (`guard`), what Claude Code's hooks send and are answered (`hook`), the messages the program prints (`report`), which wrap the text of both libraries' errors and hold the briefing `hook` carries, and the exit codes with the mapping from a command's end to one (`exit_code`). `src/main.rs` is the shell: it reads the script, hands the paths and texts between the two libraries, prints, runs the command under `try`, and picks the exit code.
+`crates/splice-cli` is the program: the library `splice_cli`, which its tests and benches import, and the binary `splice`. The library does no IO: the argument grammar (`cli`), what Claude Code's hooks send and are answered (`hook`), the messages the program prints (`report`), which wrap the text of both libraries' errors and hold the briefing `hook` carries, and the exit codes with the mapping from a command's end to one (`exit_code`). `src/main.rs` is the shell: it reads the script, hands the paths and texts between the two libraries, prints, runs the command under `try`, and picks the exit code.
 
 A new decision goes in a library with a unit test; `main.rs` holds wiring, which `crates/splice-cli/tests/cli.rs` covers against real files, as `crates/splice-files/tests/files.rs` covers `splice_files`.
 

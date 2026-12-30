@@ -18,6 +18,10 @@ criterion.workspace = true
 bench = false
 
 [[bench]]
+name = "guard"
+harness = false
+
+[[bench]]
 name = "plan"
 harness = false
 

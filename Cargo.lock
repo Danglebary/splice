@@ -395,7 +395,6 @@ name = "splice-cli"
 version = "0.7.1"
 dependencies = [
  "criterion",
- "regex",
  "serde_json",
  "signal-hook",
  "splice",
