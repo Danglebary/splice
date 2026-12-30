@@ -9,8 +9,9 @@ use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use splice::plan::Plan;
 use splice::script::{self, Script};
 use splice_cli::cli::{self, Command, Options};
-use splice_cli::guard::{self, HookInput, Verdict};
-use splice_cli::{brief, exit_code, report};
+use splice_cli::guard::{self, Verdict};
+use splice_cli::hook::{self, HookInput};
+use splice_cli::{exit_code, report};
 use splice_files::{ReadFailure, Root, Snapshot, WriteFailure, Written};
 
 const SCRIPT_BYTES_MAX: u64 = 16_777_216;
@@ -202,7 +203,7 @@ fn run_guard() -> u8 {
             return exit_code::HOOK_ERROR;
         }
     };
-    let command = match guard::hook_input(&input) {
+    let command = match hook::hook_input(&input) {
         Ok(HookInput::Bash(command)) => command,
         Ok(HookInput::OtherTool) => return exit_code::SUCCESS,
         Err(fault) => {
@@ -220,7 +221,7 @@ fn run_guard() -> u8 {
 }
 
 fn run_brief() -> u8 {
-    let output = brief::hook_output(report::SUBAGENT_BRIEF);
+    let output = hook::hook_output(report::SUBAGENT_BRIEF);
     print!("{output}");
     exit_code::SUCCESS
 }

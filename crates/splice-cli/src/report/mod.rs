@@ -9,7 +9,8 @@ use splice_files::{
 };
 
 use crate::cli::UsageFault;
-use crate::guard::{HookInputFault, Offense};
+use crate::guard::Offense;
+use crate::hook::HookInputFault;
 
 pub const HELP: &str = "\
 splice: apply literal, count-checked edits to text files, all of them or none.
