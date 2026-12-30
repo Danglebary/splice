@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: "24"
       - name: Install Claude Code
-        run: npm install --global @anthropic-ai/claude-code@2.1.337
+        run: npm install --global @anthropic-ai/claude-code@2.1.358
       - name: Check
         run: nix develop --command just check
 
