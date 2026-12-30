@@ -1,5 +1,9 @@
-use std::error::Error;
-use std::fmt::{self, Display, Formatter};
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::error::Error;
+use core::fmt::{self, Display, Formatter};
 
 use crate::plan::{FileRefusal, NearMiss, PlanError, Reason, Refusal};
 use crate::script::{Expectation, Fault, ScriptError};

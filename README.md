@@ -1,10 +1,14 @@
 # splice
 
+Applies a script of literal, count-checked edits to text files, all of them or none.
+
 Coding agents edit files through one-off scripts: `sed -i`, `perl -0pi`, a `python3 - <<EOF` that reads, replaces, and writes, `jq > tmp && mv`. They do it to batch several edits into one call and to chain the edit with the test that checks it. The scripts fail in the same handful of ways: a `|` delimiter turned into regex alternation by Rust closures, a `\n` pattern `sed` never matches and never reports, an apostrophe workaround written into the source, a line number one off, a substitution that changed a line it was not meant to, and an interpreter missing from the machine. A review of about 1,100 such edits in real Claude Code sessions found about one in ten errored, did nothing, or changed the wrong thing.
 
-splice is the tool those scripts were trying to be. It reads an edit script on stdin, matches literal text line by line, checks how many times each hunk matched, and writes every file or none. On success it prints one line counting the hunks and the files it wrote. A Claude Code plugin in this repository adds a skill that teaches agents the script, a hook that blocks the one-off editors, and a hook that tells each subagent how to use splice.
+splice is the tool those scripts were trying to be. It reads an edit script on stdin, matches literal text line by line, checks how many times each hunk matched, and writes every file or none. On success it prints one line counting the hunks and the files it wrote. A Claude Code plugin in this repository adds a skill that teaches agents the script, a hook that blocks the one-off editors, a hook that tells each subagent how to use splice, and a check that the program is there.
 
 Measured the same way over the 211 splice calls in my personal homelab server's Claude Code sessions through 2026-10-10: 25 (12%) were refused, every refusal was correct and named the fix, every refused edit landed on the next attempt, and none of the 186 edits that landed changed text beyond what its hunk declared. The failure rate is the same; the failures are loud, happen before anything is written, and are the agent's to correct from the message.
+
+## Use
 
 ```bash
 splice <<'EOF' && cargo test
@@ -35,35 +39,42 @@ Every hunk line opens with its marker: a space for a context line, `-` for a rem
 | `@@ create` | `+` lines written to a file that does not exist yet |
 | `@@ final newline` | ends the last line of a file that lacks a final newline |
 
-`splice try` applies a script, runs a command, and restores every file afterwards; `--expect-fail` turns a failing command into exit 0, for a mutation test. `splice --help` prints the whole grammar, and the Claude Code skill shows the patterns. The binary runs on Linux.
+`splice try` applies a script, runs a command, and restores every file afterwards; `--expect-fail` turns a failing command into exit 0, for a mutation test. `splice --help` prints the whole grammar, and the Claude Code skill shows the patterns. The program runs on Linux.
 
 ## Install
 
-The binary, from the latest release (Linux, x86_64 and aarch64):
+The program, from the latest release (Linux, x86_64 and aarch64):
 
 ```sh
 curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/Danglebary/splice/main/install.sh | sh
 ```
 
-It installs to `~/.local/bin`, or to `$SPLICE_INSTALL_DIR`. With Nix, `nix profile install github:Danglebary/splice`; with cargo, `cargo install --locked --git https://github.com/Danglebary/splice`.
+It installs to `~/.local/bin`, or to `$SPLICE_INSTALL_DIR`. With Nix or with cargo:
 
-The Claude Code plugin, once the binary is on `PATH`:
+```sh
+nix profile install github:Danglebary/splice
+cargo install --locked --git https://github.com/Danglebary/splice splice-cli
+```
+
+The Claude Code plugin, which needs the program on the `PATH`:
 
 ```text
 /plugin marketplace add Danglebary/splice
 /plugin install splice@splice
 ```
 
-One hook runs `splice guard` before every Bash call. The other runs `splice brief` as each subagent starts and adds a short guide to the subagent's context, since a subagent may load neither the skill nor your instruction files. Without the binary on `PATH`, every Bash call reports a non-blocking hook error, which is the signal to install it.
+One hook runs `splice guard` before every Bash call. Another runs `splice brief` as each subagent starts and adds a short guide to the subagent's context, since a subagent may load neither the skill nor your instruction files. Where the program is missing or older than the plugin, a message at the start of a session says which version to install.
 
 ## Use it from Rust
 
 The program is a thin layer over two libraries, and another program can call them the same way. `splice` parses a script and plans it against text, and does no IO. `splice-files` reads the files, writes all of them or none, and restores them. Neither knows of the other, so the planning is usable alone over text from anywhere.
 
+Depend on them at the tag of the release you want:
+
 ```toml
 [dependencies]
-splice = { git = "https://github.com/Danglebary/splice", tag = "v0.7.0" }
-splice-files = { git = "https://github.com/Danglebary/splice", tag = "v0.7.0" }
+splice = { git = "https://github.com/Danglebary/splice", tag = "v…" }
+splice-files = { git = "https://github.com/Danglebary/splice", tag = "v…" }
 ```
 
 ```rust
@@ -93,16 +104,17 @@ splice takes no lock. A file that changed after it was read is refused, up to th
 | --- | --- |
 | 0 | every file written |
 | 1 | a hunk did not match as declared, a path is no file splice edits, or a file changed while splice ran; nothing written |
-| 2 | the script or the arguments are malformed; nothing written |
-| 3 | reading or writing a file failed; stderr names any file left changed |
+| 2 | `splice guard` blocks the command |
+| 3 | reading or writing a file failed, or the diff, the help, or the briefing could not be printed; stderr names any file left changed |
+| 64 | the script or the arguments are malformed; nothing written |
 
 `splice try` exits with the command's own status, or under `--expect-fail` with 0 when the command failed and 4 when it passed. An interrupted `splice try` exits with 128 plus the signal's number, whatever the command did.
 
+`splice guard` exits with 0 when it lets the command through, and with 1 when it can't read what the hook sent, after which Claude Code runs the command.
+
 ## Development
 
-`just check` is the gate: the format check, clippy with every warning denied, the tests, and Claude Code's plugin validator. The toolchain is the one `rust-toolchain.toml` pins; the flake's shell provides it, and the recipes enter that shell themselves.
-
-A release is cut by raising `version` in `Cargo.toml` and in `claude-code/splice/.claude-plugin/plugin.json` (a test holds the two equal) and merging to `main`; the release workflow builds and publishes it.
+`just check` runs every check: the format, the lints, the tests, Claude Code's plugin validator, and a build of the package. It needs `just`, Nix with flakes turned on, and `claude` on the `PATH`. Everything else comes from the flake, whose shell the recipes enter themselves where they need it.
 
 ## License
 

@@ -1,5 +1,5 @@
 {
-  description = "The splice development shell, every tool the gate runs, and the splice binary as a package, pinned by the lock.";
+  description = "splice: its development shell, a shell for profiling, and its binary as a package.";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -7,8 +7,6 @@
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # tally keeps its own nixpkgs rather than following this one, so the samply it runs
-    # is the one its lock pins against the sidecar format it reads.
     tally.url = "github:Danglebary/tally";
   };
 
@@ -22,40 +20,30 @@
     let
       systems = [
         "aarch64-darwin"
-        "x86_64-darwin"
         "aarch64-linux"
         "x86_64-linux"
       ];
+      tool = (builtins.fromJSON (builtins.readFile ./.claude-plugin/marketplace.json)).name;
       pkgsFor =
         system:
         import nixpkgs {
           inherit system;
           overlays = [ rust-overlay.overlays.default ];
         };
-      # The toolchain is the one `rust-toolchain.toml` pins, so CI's rustup and this
-      # shell resolve the same compiler from one file.
       toolchainFor = pkgs: pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
       shellFor =
-        system:
+        system: extraPackages:
         let
           pkgs = pkgsFor system;
         in
         pkgs.mkShell {
-          # Set inside this shell alone, so a recipe can tell it already stands in it
-          # and need not enter it again.
-          SPLICE_SHELL = "1";
-          # tally records a benchmark under the profiling profile and prints where its
-          # samples fall; samply serves the recording to the browser's profiler view on
-          # the local machine.
+          TOOL_SHELL = tool;
           packages = [
             (toolchainFor pkgs)
             pkgs.just
-            pkgs.samply
-            tally.packages.${system}.default
-          ];
+          ]
+          ++ extraPackages;
         };
-      # The binary, built by the pinned toolchain from the workspace's manifest, its lock,
-      # and the packages under `crates`. The tests are the gate's, so the build runs none.
       packageFor =
         system:
         let
@@ -69,7 +57,7 @@
           manifest = builtins.fromTOML (builtins.readFile ./Cargo.toml);
         in
         rustPlatform.buildRustPackage {
-          pname = "splice";
+          pname = tool;
           version = manifest.workspace.package.version;
           src = fileset.toSource {
             root = ./.;
@@ -81,12 +69,16 @@
           };
           cargoLock.lockFile = ./Cargo.lock;
           doCheck = false;
-          meta.mainProgram = "splice";
+          meta.mainProgram = tool;
         };
     in
     {
       devShells = nixpkgs.lib.genAttrs systems (system: {
-        default = shellFor system;
+        default = shellFor system [ ];
+        profile = shellFor system [
+          (pkgsFor system).samply
+          tally.packages.${system}.default
+        ];
       });
       packages = nixpkgs.lib.genAttrs systems (system: {
         default = packageFor system;

@@ -1,4 +1,5 @@
-use std::num::NonZeroUsize;
+use alloc::format;
+use core::num::NonZeroUsize;
 
 use super::*;
 use crate::script::{Expectation, parse};

@@ -2,13 +2,12 @@
 name = "splice-cli"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
-description = "Applies a script of literal, count-checked edits to text files, all of them or none, quiet on success"
+description.workspace = true
 license.workspace = true
-repository.workspace = true
+publish.workspace = true
 
 [dependencies]
-regex.workspace = true
+clap.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true
 splice.workspace = true
@@ -17,21 +16,11 @@ splice-files.workspace = true
 [dev-dependencies]
 criterion.workspace = true
 
-# The library's and the binary's unit tests run under libtest, which refuses criterion's
-# options such as `--save-baseline`; with `bench` off for both, `cargo bench` runs the
-# criterion benches alone and hands those options to them.
-[lib]
-bench = false
-
 [[bin]]
 name = "splice"
 path = "src/main.rs"
 bench = false
 doc = false
-
-[[bench]]
-name = "guard"
-harness = false
 
 [[bench]]
 name = "process"

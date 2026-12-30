@@ -7,8 +7,7 @@
   "plugins": [
     {
       "name": "splice",
-      "source": "./claude-code/splice",
-      "description": "A skill teaching agents to edit files with the splice binary, a hook blocking edits through sed -i, perl -i, awk -i inplace, and Python or Node file writes, and a hook telling each subagent about splice."
+      "source": "./claude-code/splice"
     }
   ]
 }

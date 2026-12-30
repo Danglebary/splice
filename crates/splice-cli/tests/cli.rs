@@ -1,10 +1,11 @@
 use std::fs;
-use std::num::NonZeroUsize;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::process::Stdio;
 
-use splice_cli::report::{self, Landed};
 use support::{Scratch, stderr, stdout};
+
+const BRIEFING: &str = include_str!("../src/hook/briefing.md");
 
 #[cfg(test)]
 mod support {
@@ -29,6 +30,23 @@ mod support {
 
     pub struct Scratch {
         pub root: PathBuf,
+    }
+
+    pub struct Streams {
+        pub stdout: Stdio,
+        pub stderr: Stdio,
+    }
+
+    pub fn closed_pipe() -> Stdio {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        Stdio::from(writer)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn full_disk() -> Stdio {
+        let full = fs::OpenOptions::new().write(true).open("/dev/full");
+        Stdio::from(full.unwrap())
     }
 
     impl Scratch {
@@ -106,6 +124,21 @@ mod support {
             self.spawn(&mut command, stdin)
         }
 
+        pub fn run_printing_to(&self, streams: Streams, arguments: &[&str], stdin: &str) -> Output {
+            let mut child = Command::new(PROGRAM)
+                .args(arguments)
+                .current_dir(&self.root)
+                .stdin(Stdio::piped())
+                .stdout(streams.stdout)
+                .stderr(streams.stderr)
+                .spawn()
+                .unwrap();
+            let mut input = child.stdin.take().unwrap();
+            input.write_all(stdin.as_bytes()).unwrap();
+            drop(input);
+            child.wait_with_output().unwrap()
+        }
+
         pub fn run_after(&self, setup: &str, arguments: &[&str], stdin: &str) -> Output {
             let mut command = after(setup, arguments);
             command.stderr(Stdio::piped());
@@ -177,13 +210,9 @@ mod given_a_script_whose_hunks_all_match {
             "=== a.rs\n@@\n-    old();\n+    new();\n@@\n-fn b() {}\n+fn b() { new(); }\n=== b.md\n@@ append\n+Body.\n",
         );
 
-        let landed = Landed {
-            hunk_count: NonZeroUsize::new(3).unwrap(),
-            file_count: NonZeroUsize::new(2).unwrap(),
-        };
         assert_eq!(output.status.code(), Some(0));
         assert_eq!(stdout(&output), "");
-        assert_eq!(stderr(&output), report::landed(&landed));
+        assert_eq!(stderr(&output), "splice: 3 hunks written to 2 files\n");
         assert_eq!(
             scratch.read("a.rs"),
             "fn a() {\n    new();\n}\n\nfn b() { new(); }\n"
@@ -530,9 +559,37 @@ mod given_a_malformed_script {
 
         let output = scratch.run(&[], "=== a.txt\n@@ -1,2 +1,2 @@\n-x\n+y\n");
 
-        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(output.status.code(), Some(64));
         assert!(stderr(&output).contains("script line 2"));
         assert_eq!(scratch.read("a.txt"), "x\n");
+    }
+}
+
+mod given_a_script_that_cannot_be_read_as_one {
+    use super::*;
+
+    const SCRIPT_BYTES_MAX: usize = 16_777_216;
+
+    #[test]
+    fn when_applied_holding_bytes_that_are_not_utf_8_then_it_exits_with_the_usage_code() {
+        let scratch = Scratch::new();
+        fs::write(scratch.root.join("edit.splice"), b"=== a.txt\n@@\n-\xff\n").unwrap();
+
+        let output = scratch.run(&["--script", "edit.splice"], "");
+
+        assert_eq!(output.status.code(), Some(64));
+        assert!(stderr(&output).contains("UTF-8"));
+    }
+
+    #[test]
+    fn when_applied_one_byte_past_the_limit_then_it_exits_with_the_usage_code() {
+        let scratch = Scratch::new();
+        scratch.write("edit.splice", &" ".repeat(SCRIPT_BYTES_MAX + 1));
+
+        let output = scratch.run(&["--script", "edit.splice"], "");
+
+        assert_eq!(output.status.code(), Some(64));
+        assert!(stderr(&output).contains("16777216"));
     }
 }
 
@@ -766,9 +823,40 @@ mod given_the_try_subcommand {
             "=== a.txt\n@@\n-x\n+y\n",
         );
 
-        let interrupted =
-            i32::from(splice_cli::exit_code::SIGNAL_BASE) + signal_hook::consts::SIGINT;
-        assert_eq!(output.status.code(), Some(interrupted));
+        assert_eq!(output.status.code(), Some(130));
+    }
+
+    #[test]
+    fn when_run_and_told_to_end_then_the_file_is_restored_and_it_exits_with_the_signal_code() {
+        for (signal, code) in [("TERM", 143), ("HUP", 129)] {
+            let scratch = Scratch::new();
+            scratch.write("a.txt", "x\n");
+            let command = format!("kill -{signal} $PPID; exit 0");
+
+            let output = scratch.run(
+                &["try", "--", "sh", "-c", &command],
+                "=== a.txt\n@@\n-x\n+y\n",
+            );
+
+            assert_eq!(output.status.code(), Some(code), "{signal}");
+            assert_eq!(scratch.read("a.txt"), "x\n", "{signal}");
+        }
+    }
+
+    #[test]
+    fn when_run_with_a_command_that_locks_the_directory_then_the_failed_restore_is_told() {
+        let scratch = Scratch::new();
+        scratch.directory("locked");
+        scratch.write("locked/a.txt", "x\n");
+
+        let output = scratch.run(
+            &["try", "--", "chmod", "555", "locked"],
+            "=== locked/a.txt\n@@\n-x\n+y\n",
+        );
+        scratch.unlock("locked");
+
+        assert_eq!(output.status.code(), Some(3));
+        assert!(stderr(&output).contains("locked/a.txt"));
     }
 }
 
@@ -822,7 +910,10 @@ mod given_a_file_changed_by_another_process_while_the_diff_is_printed {
 mod given_the_guard_subcommand {
     use super::*;
 
-    fn hook_input(command: &str) -> String {
+    const HOOK_INPUT_BYTES_MAX: usize = 4_194_304;
+    const LONG_COMMAND_LINES: usize = 100_000;
+
+    pub fn hook_input(command: &str) -> String {
         let input = serde_json::json!({
             "hook_event_name": "PreToolUse",
             "tool_name": "Bash",
@@ -859,6 +950,37 @@ mod given_the_guard_subcommand {
 
         assert_eq!(output.status.code(), Some(1));
     }
+
+    #[test]
+    fn when_run_over_input_past_the_limit_then_it_reports_a_non_blocking_error() {
+        let scratch = Scratch::new();
+        scratch.write("input", &" ".repeat(HOOK_INPUT_BYTES_MAX + 1));
+
+        let output = scratch.run_after("exec < input", &["guard"], "");
+
+        assert_eq!(output.status.code(), Some(1));
+    }
+
+    #[test]
+    fn when_run_with_a_stdin_that_cannot_be_read_then_it_reports_a_non_blocking_error() {
+        let scratch = Scratch::new();
+
+        let output = scratch.run_after("exec < .", &["guard"], "");
+
+        assert_eq!(output.status.code(), Some(1));
+    }
+
+    #[test]
+    fn when_run_over_a_long_command_that_ends_in_sed_dash_i_then_it_blocks() {
+        let scratch = Scratch::new();
+        let padding = "echo padding\n".repeat(LONG_COMMAND_LINES);
+        let command = format!("{padding}sed -i 's/a/b/' f");
+        scratch.write("input", &hook_input(&command));
+
+        let output = scratch.run_after("exec < input", &["guard"], "");
+
+        assert_eq!(output.status.code(), Some(2));
+    }
 }
 
 mod given_the_help_flag {
@@ -875,6 +997,144 @@ mod given_the_help_flag {
     }
 }
 
+mod given_an_output_whose_reader_has_left {
+    use super::support::{Streams, closed_pipe};
+    use super::*;
+
+    const SCRIPT: &str = "=== a.txt\n@@\n-x\n+y\n";
+
+    fn without_a_reader() -> Streams {
+        Streams {
+            stdout: closed_pipe(),
+            stderr: Stdio::piped(),
+        }
+    }
+
+    #[test]
+    fn when_a_diff_is_to_be_printed_then_nothing_is_written_and_it_exits_with_the_io_code() {
+        for argument in ["--diff", "--dry-run"] {
+            let scratch = Scratch::new();
+            scratch.write("a.txt", "x\n");
+
+            let output = scratch.run_printing_to(without_a_reader(), &[argument], SCRIPT);
+
+            assert_eq!(output.status.code(), Some(3), "{argument}");
+            let message = stderr(&output);
+            assert!(message.starts_with("splice: could not print the diff: "));
+            assert!(message.ends_with("splice: nothing written\n"), "{message}");
+            assert_eq!(scratch.read("a.txt"), "x\n", "{argument}");
+        }
+    }
+
+    #[test]
+    fn when_a_tried_diff_is_to_be_printed_then_the_command_never_runs() {
+        let scratch = Scratch::new();
+        scratch.write("a.txt", "x\n");
+
+        let arguments = ["try", "--diff", "--", "touch", "ran"];
+        let output = scratch.run_printing_to(without_a_reader(), &arguments, SCRIPT);
+
+        assert_eq!(output.status.code(), Some(3));
+        assert!(!scratch.exists("ran"));
+        assert_eq!(scratch.read("a.txt"), "x\n");
+    }
+
+    #[test]
+    fn when_an_answer_is_printed_then_nothing_is_told_and_it_exits_0() {
+        for argument in ["--help", "--version", "brief"] {
+            let scratch = Scratch::new();
+
+            let output = scratch.run_printing_to(without_a_reader(), &[argument], "");
+
+            assert_eq!(output.status.code(), Some(0), "{argument}");
+            assert_eq!(stderr(&output), "", "{argument}");
+        }
+    }
+
+    #[test]
+    fn when_the_line_after_a_landed_edit_is_printed_then_it_exits_0_over_the_written_file() {
+        let scratch = Scratch::new();
+        scratch.write("a.txt", "x\n");
+        let streams = Streams {
+            stdout: Stdio::piped(),
+            stderr: closed_pipe(),
+        };
+
+        let output = scratch.run_printing_to(streams, &[], SCRIPT);
+
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(scratch.read("a.txt"), "y\n");
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod given_an_output_with_no_room_left {
+    use super::support::{Streams, full_disk};
+    use super::*;
+
+    const SCRIPT: &str = "=== a.txt\n@@\n-x\n+y\n";
+
+    fn full_stdout() -> Streams {
+        Streams {
+            stdout: full_disk(),
+            stderr: Stdio::piped(),
+        }
+    }
+
+    fn full_stderr() -> Streams {
+        Streams {
+            stdout: Stdio::piped(),
+            stderr: full_disk(),
+        }
+    }
+
+    #[test]
+    fn when_a_diff_is_to_be_printed_then_nothing_is_written_and_it_exits_with_the_io_code() {
+        let scratch = Scratch::new();
+        scratch.write("a.txt", "x\n");
+
+        let output = scratch.run_printing_to(full_stdout(), &["--diff"], SCRIPT);
+
+        assert_eq!(output.status.code(), Some(3));
+        assert!(stderr(&output).starts_with("splice: could not print the diff: "));
+        assert_eq!(scratch.read("a.txt"), "x\n");
+    }
+
+    #[test]
+    fn when_an_answer_is_printed_then_the_failed_write_is_told_and_it_exits_with_the_io_code() {
+        for argument in ["--help", "--version", "brief"] {
+            let scratch = Scratch::new();
+
+            let output = scratch.run_printing_to(full_stdout(), &[argument], "");
+
+            assert_eq!(output.status.code(), Some(3), "{argument}");
+            let message = stderr(&output);
+            assert!(message.starts_with("splice: could not print the answer: "));
+        }
+    }
+
+    #[test]
+    fn when_a_message_is_printed_then_the_code_still_says_how_the_run_ended() {
+        let blocked = given_the_guard_subcommand::hook_input("sed -i s/a/b/ f");
+        let cases: [(&[&str], &str, i32); 5] = [
+            (&[], SCRIPT, 0),
+            (&[], "=== a.txt\n@@\n-missing\n+y\n", 1),
+            (&["guard"], &blocked, 2),
+            (&["--script", "missing"], "", 3),
+            (&["--unknown"], "", 64),
+        ];
+
+        for (arguments, stdin, code) in cases {
+            let scratch = Scratch::new();
+            scratch.write("a.txt", "x\n");
+
+            let output = scratch.run_printing_to(full_stderr(), arguments, stdin);
+
+            assert_eq!(output.status.code(), Some(code), "{arguments:?} {stdin}");
+        }
+    }
+}
+
 mod given_the_brief_subcommand {
     use super::*;
 
@@ -888,7 +1148,7 @@ mod given_the_brief_subcommand {
         let expected = serde_json::json!({
             "hookSpecificOutput": {
                 "hookEventName": "SubagentStart",
-                "additionalContext": report::SUBAGENT_BRIEF,
+                "additionalContext": BRIEFING,
             },
         });
         assert_eq!(output.status.code(), Some(0));
@@ -914,34 +1174,32 @@ mod given_the_brief_subcommand {
 
         let output = scratch.run(&["brief", "Explore"], "");
 
-        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(output.status.code(), Some(64));
         assert_eq!(stdout(&output), "");
-        assert!(stderr(&output).contains("run `splice brief` without `Explore`"));
+        assert!(stderr(&output).contains("Explore"));
     }
 }
 
 #[cfg(test)]
 mod given_the_subagent_briefing {
-    use splice_cli::report::SUBAGENT_BRIEF;
-
     use super::*;
 
     const ROWS: &str = "pub fn rows_max() -> usize {\n    50\n}\n";
     const FETCH: &str = "    retry();\n    wait();\n    retry();\n";
 
     fn example() -> &'static str {
-        let (_, after_fence) = SUBAGENT_BRIEF.split_once("```bash\n").unwrap();
+        let (_, after_fence) = BRIEFING.split_once("```bash\n").unwrap();
         let (block, _) = after_fence.split_once("```").unwrap();
         block
     }
 
     fn code_starting(start: &str) -> &'static str {
-        let mut spans = SUBAGENT_BRIEF.split('`');
+        let mut spans = BRIEFING.split('`');
         spans.find(|span| span.starts_with(start)).unwrap()
     }
 
     fn status_when(case: &str) -> i32 {
-        let (before, _) = SUBAGENT_BRIEF.split_once(&format!(" when {case}")).unwrap();
+        let (before, _) = BRIEFING.split_once(&format!(" when {case}")).unwrap();
         let status = before.rsplit(' ').next().unwrap();
         status.parse().unwrap()
     }

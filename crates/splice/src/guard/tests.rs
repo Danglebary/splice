@@ -324,40 +324,6 @@ mod given_a_command_that_reads_or_saves_output {
     }
 }
 
-mod given_a_hook_input {
-    use super::*;
-
-    #[test]
-    fn when_read_holding_a_bash_call_then_the_command_is_returned() {
-        let input = br#"{"tool_name":"Bash","tool_input":{"command":"ls","description":"List"}}"#;
-
-        assert_eq!(hook_input(input), Ok(HookInput::Bash("ls".to_owned())));
-    }
-
-    #[test]
-    fn when_read_holding_another_tool_then_it_is_another_tool() {
-        let input = br#"{"tool_name":"Edit","tool_input":{"file_path":"a"}}"#;
-
-        assert_eq!(hook_input(input), Ok(HookInput::OtherTool));
-    }
-
-    #[test]
-    fn when_read_holding_a_bash_call_without_a_command_then_it_is_refused() {
-        assert_eq!(
-            hook_input(br#"{"tool_name":"Bash","tool_input":{}}"#),
-            Err(HookInputFault::NoCommand)
-        );
-    }
-
-    #[test]
-    fn when_read_holding_text_that_is_not_json_then_it_is_refused() {
-        assert!(matches!(
-            hook_input(b"sed -i"),
-            Err(HookInputFault::NotJson(_))
-        ));
-    }
-}
-
 mod given_text_that_only_mentions_an_editor {
     use super::*;
 

@@ -1,5 +1,9 @@
-use std::collections::HashMap;
-use std::sync::LazyLock;
+use alloc::borrow::ToOwned;
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::cell::LazyCell;
 
 use regex::Regex;
 
@@ -41,30 +45,21 @@ const COMMAND_SEPARATORS: [char; 9] = [';', '&', '|', '\n', '(', ')', '{', '}', 
 
 const XARGS_OPTIONS_WITH_VALUE: [&str; 9] = ["-I", "-n", "-L", "-P", "-d", "-a", "-s", "-E", "-e"];
 
-static PYTHON_WRITE: LazyLock<Regex> = LazyLock::new(|| {
-    let pattern = concat!(
-        r#"open\([^)]*?,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+]"#,
-        r#"|\.open\(\s*['"][rbt]*[wax+]"#,
-        r"|\.write_(?:text|bytes)\(",
-        r"|\bos\.(?:replace|rename)\(",
-        r"|\bshutil\.(?:move|copy|copy2|copyfile)\(",
-        r"|\bfileinput\.(?:input|FileInput)\([^)]*inplace\s*=\s*True",
-    );
-    compiled(pattern)
-});
+const PYTHON_WRITE: &str = concat!(
+    r#"open\([^)]*?,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+]"#,
+    r#"|\.open\(\s*['"][rbt]*[wax+]"#,
+    r"|\.write_(?:text|bytes)\(",
+    r"|\bos\.(?:replace|rename)\(",
+    r"|\bshutil\.(?:move|copy|copy2|copyfile)\(",
+    r"|\bfileinput\.(?:input|FileInput)\([^)]*inplace\s*=\s*True",
+);
 
-static NODE_WRITE: LazyLock<Regex> = LazyLock::new(|| {
-    compiled(
-        r"\b(?:writeFileSync|writeFile|appendFileSync|appendFile|renameSync|copyFileSync|createWriteStream)\(",
-    )
-});
+const NODE_WRITE: &str = r"\b(?:writeFileSync|writeFile|appendFileSync|appendFile|renameSync|copyFileSync|createWriteStream)\(";
 
-static REDIRECT_TARGET: LazyLock<Regex> =
-    LazyLock::new(|| compiled(r"(?:^|[^0-9&>])>{1,2}\s*([^\s;&|<>()]+)"));
+const REDIRECT_TARGET: &str = r"(?:^|[^0-9&>])>{1,2}\s*([^\s;&|<>()]+)";
 
-static SCRIPT_TARGET: LazyLock<Regex> = LazyLock::new(|| {
-    compiled(r#"(?i)(?:^|[^0-9&>])>{1,2}\s*["']?[^\s;&|<>()"']*\.sh["']?(?:[\s;&|)]|$)"#)
-});
+const SCRIPT_TARGET: &str =
+    r#"(?i)(?:^|[^0-9&>])>{1,2}\s*["']?[^\s;&|<>()"']*\.sh["']?(?:[\s;&|)]|$)"#;
 
 fn compiled(pattern: &str) -> Regex {
     match Regex::new(pattern) {
@@ -73,81 +68,156 @@ fn compiled(pattern: &str) -> Regex {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum HookInput {
-    Bash(String),
-    OtherTool,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum HookInputFault {
-    NotJson(String),
-    NoToolName,
-    NoCommand,
-}
-
-/// # Errors
-///
-/// Returns the fault when the input is not JSON or lacks the fields a Bash call carries.
-pub fn hook_input(input: &[u8]) -> Result<HookInput, HookInputFault> {
-    let value: serde_json::Value = serde_json::from_slice(input)
-        .map_err(|error| HookInputFault::NotJson(error.to_string()))?;
-    let Some(tool) = value.get("tool_name").and_then(serde_json::Value::as_str) else {
-        return Err(HookInputFault::NoToolName);
-    };
-    if tool != "Bash" {
-        return Ok(HookInput::OtherTool);
-    }
-    let command = value
-        .get("tool_input")
-        .and_then(|tool_input| tool_input.get("command"));
-    match command.and_then(serde_json::Value::as_str) {
-        Some(command) => Ok(HookInput::Bash(command.to_owned())),
-        None => Err(HookInputFault::NoCommand),
-    }
-}
-
 #[must_use]
 pub fn verdict(command: &str) -> Verdict {
-    judge(command, 0)
+    let patterns = Patterns::new();
+    patterns.judge(command, 0)
 }
 
-fn judge(command: &str, depth: usize) -> Verdict {
-    assert!(
-        depth <= SCRIPT_DEPTH_MAX,
-        "a nested script is read to a bounded depth"
-    );
-    let lexed = lex(command);
-    let commands = simple_commands(&lexed.outer);
-    let structured = commands
-        .iter()
-        .any(|words| program(words).is_some_and(|(name, _)| STRUCTURED_EDITORS.contains(&name)));
-    for words in &commands {
-        match editor_offense(words, &lexed.quoted) {
-            Some(Offense::Sponge) if structured => {}
-            Some(offense) => return Verdict::Deny(offense),
-            None => {}
+struct Patterns {
+    python_write: LazyCell<Regex>,
+    node_write: LazyCell<Regex>,
+    redirect_target: LazyCell<Regex>,
+    script_target: LazyCell<Regex>,
+}
+
+impl Patterns {
+    fn new() -> Self {
+        Self {
+            python_write: LazyCell::new(|| compiled(PYTHON_WRITE)),
+            node_write: LazyCell::new(|| compiled(NODE_WRITE)),
+            redirect_target: LazyCell::new(|| compiled(REDIRECT_TARGET)),
+            script_target: LazyCell::new(|| compiled(SCRIPT_TARGET)),
         }
     }
-    if !structured && moves_over_original(&lexed.outer, &commands) {
-        return Verdict::Deny(Offense::MoveOverOriginal);
-    }
-    for heredoc in &lexed.heredocs {
-        if let Some(offense) = heredoc_write(heredoc, &commands, &lexed.quoted) {
-            return Verdict::Deny(offense);
-        }
-    }
-    if depth < SCRIPT_DEPTH_MAX {
-        for heredoc in &lexed.heredocs {
-            if !runs_as_script(&heredoc.opener) {
-                continue;
+
+    fn judge(&self, command: &str, depth: usize) -> Verdict {
+        assert!(
+            depth <= SCRIPT_DEPTH_MAX,
+            "a nested script is read to a bounded depth"
+        );
+        let lexed = lex(command);
+        let line = Line::of(&lexed);
+        let structured = line.runs_any(&STRUCTURED_EDITORS);
+        for words in &line.commands {
+            match self.editor_offense(words, line.quoted) {
+                Some(Offense::Sponge) if structured => {}
+                Some(offense) => return Verdict::Deny(offense),
+                None => {}
             }
-            if let Verdict::Deny(offense) = judge(&heredoc.body, after(depth)) {
+        }
+        if !structured && self.moves_over_original(&line) {
+            return Verdict::Deny(Offense::MoveOverOriginal);
+        }
+        for heredoc in &lexed.heredocs {
+            if let Some(offense) = self.heredoc_write(heredoc, &line) {
                 return Verdict::Deny(offense);
             }
         }
+        if depth < SCRIPT_DEPTH_MAX {
+            for heredoc in &lexed.heredocs {
+                if !self.runs_as_script(&heredoc.opener) {
+                    continue;
+                }
+                if let Verdict::Deny(offense) = self.judge(&heredoc.body, after(depth)) {
+                    return Verdict::Deny(offense);
+                }
+            }
+        }
+        Verdict::Allow
     }
-    Verdict::Allow
+
+    fn runs_as_script(&self, opener: &str) -> bool {
+        let lexed = lex(opener);
+        let fed_to_shell = Line::of(&lexed).runs_any(&SHELLS);
+        fed_to_shell || self.script_target.is_match(opener)
+    }
+
+    fn editor_offense(&self, words: &[&str], quoted: &[String]) -> Option<Offense> {
+        let (name, arguments) = program(words)?;
+        match name {
+            "sed" | "gsed" => sed_in_place(arguments).then_some(Offense::SedInPlace),
+            "perl" => perl_in_place(arguments).then_some(Offense::PerlInPlace),
+            "awk" | "gawk" => awk_in_place(arguments).then_some(Offense::AwkInPlace),
+            "sponge" => Some(Offense::Sponge),
+            _ => {
+                let language = interpreter(name)?;
+                let code: Vec<String> = arguments.iter().map(|word| expand(word, quoted)).collect();
+                code.iter()
+                    .find_map(|text| self.interpreter_write(language, text))
+            }
+        }
+    }
+
+    fn interpreter_write(&self, language: Interpreter, code: &str) -> Option<Offense> {
+        match language {
+            Interpreter::Python => self
+                .python_write
+                .is_match(code)
+                .then_some(Offense::PythonWrite),
+            Interpreter::Node => self.node_write.is_match(code).then_some(Offense::NodeWrite),
+        }
+    }
+
+    fn heredoc_write(&self, heredoc: &Heredoc, line: &Line<'_>) -> Option<Offense> {
+        let language = self.heredoc_interpreter(heredoc, line)?;
+        self.interpreter_write(language, &heredoc.body)
+    }
+
+    fn heredoc_interpreter(&self, heredoc: &Heredoc, line: &Line<'_>) -> Option<Interpreter> {
+        let opener = lex(&heredoc.opener);
+        let opener_commands = simple_commands(&opener.outer);
+        let fed = opener_commands
+            .iter()
+            .find_map(|words| fed_interpreter(words));
+        if fed.is_some() {
+            return fed;
+        }
+        let written = self.written_script(&opener)?;
+        line.commands.iter().find_map(|words| {
+            let (language, script) = script_run(words, line.quoted)?;
+            (script == written).then_some(language)
+        })
+    }
+
+    fn written_script(&self, opener: &Lexed) -> Option<String> {
+        let captures = self.redirect_target.captures(&opener.outer)?;
+        let Some(target) = captures.get(1) else {
+            unreachable!("the pattern's one group takes part in every match");
+        };
+        Some(expand(target.as_str(), &opener.quoted))
+    }
+
+    fn moves_over_original(&self, line: &Line<'_>) -> bool {
+        let mut targets: Vec<&str> = Vec::new();
+        if line.outer.contains('>') {
+            for captures in self.redirect_target.captures_iter(line.outer) {
+                let Some(target) = captures.get(1) else {
+                    unreachable!("the pattern's one group takes part in every match");
+                };
+                if target.as_str() != "/dev/null" {
+                    targets.push(target.as_str());
+                }
+            }
+        }
+        if targets.is_empty() {
+            return false;
+        }
+        line.commands.iter().enumerate().any(|(index, words)| {
+            let Some(("mv", arguments)) = program(words) else {
+                return false;
+            };
+            let operands = skip_options(arguments);
+            let [source, .., destination] = operands else {
+                return false;
+            };
+            if targets.contains(source) {
+                named_elsewhere(&line.commands, index, destination)
+            } else {
+                false
+            }
+        })
+    }
 }
 
 fn after(depth: usize) -> usize {
@@ -157,19 +227,32 @@ fn after(depth: usize) -> usize {
     next
 }
 
-fn runs_as_script(opener: &str) -> bool {
-    let outer = lex(opener).outer;
-    let commands = simple_commands(&outer);
-    let fed_to_shell = commands
-        .iter()
-        .any(|words| program(words).is_some_and(|(name, _)| SHELLS.contains(&name)));
-    fed_to_shell || SCRIPT_TARGET.is_match(opener)
-}
-
 struct Lexed {
     outer: String,
     quoted: Vec<String>,
     heredocs: Vec<Heredoc>,
+}
+
+struct Line<'l> {
+    outer: &'l str,
+    quoted: &'l [String],
+    commands: Vec<Vec<&'l str>>,
+}
+
+impl<'l> Line<'l> {
+    fn of(lexed: &'l Lexed) -> Self {
+        Self {
+            outer: &lexed.outer,
+            quoted: &lexed.quoted,
+            commands: simple_commands(&lexed.outer),
+        }
+    }
+
+    fn runs_any(&self, names: &[&str]) -> bool {
+        self.commands
+            .iter()
+            .any(|words| program(words).is_some_and(|(name, _)| names.contains(&name)))
+    }
 }
 
 struct Heredoc {
@@ -180,7 +263,7 @@ struct Heredoc {
 fn lex(command: &str) -> Lexed {
     let mut outer = String::with_capacity(command.len());
     let mut quoted: Vec<String> = Vec::new();
-    let mut indices: HashMap<String, usize> = HashMap::new();
+    let mut indices: BTreeMap<String, usize> = BTreeMap::new();
     let mut line = String::new();
     let mut heredocs: Vec<Heredoc> = Vec::new();
     let mut pending: Vec<String> = Vec::new();
@@ -225,7 +308,7 @@ fn lex(command: &str) -> Lexed {
                 line.push_str(&operator);
             }
             '\n' => {
-                for terminator in std::mem::take(&mut pending) {
+                for terminator in core::mem::take(&mut pending) {
                     let body = heredoc_body(&mut characters, &terminator);
                     heredocs.push(Heredoc {
                         opener: line.clone(),
@@ -248,7 +331,7 @@ fn lex(command: &str) -> Lexed {
     }
 }
 
-fn intern(quoted: &mut Vec<String>, indices: &mut HashMap<String, usize>, text: String) -> usize {
+fn intern(quoted: &mut Vec<String>, indices: &mut BTreeMap<String, usize>, text: String) -> usize {
     if let Some(index) = indices.get(&text) {
         return *index;
     }
@@ -294,7 +377,7 @@ fn expand(word: &str, quoted: &[String]) -> String {
     text
 }
 
-type Characters<'c> = std::iter::Peekable<std::str::Chars<'c>>;
+type Characters<'c> = core::iter::Peekable<core::str::Chars<'c>>;
 
 fn quoted_text(characters: &mut Characters<'_>, quote: char) -> String {
     let mut text = String::new();
@@ -430,22 +513,6 @@ fn skip_xargs_options<'w>(words: &'w [&'w str]) -> &'w [&'w str] {
     rest
 }
 
-fn editor_offense(words: &[&str], quoted: &[String]) -> Option<Offense> {
-    let (name, arguments) = program(words)?;
-    match name {
-        "sed" | "gsed" => sed_in_place(arguments).then_some(Offense::SedInPlace),
-        "perl" => perl_in_place(arguments).then_some(Offense::PerlInPlace),
-        "awk" | "gawk" => awk_in_place(arguments).then_some(Offense::AwkInPlace),
-        "sponge" => Some(Offense::Sponge),
-        _ => {
-            let language = interpreter(name)?;
-            let code: Vec<String> = arguments.iter().map(|word| expand(word, quoted)).collect();
-            code.iter()
-                .find_map(|text| interpreter_write(language, text))
-        }
-    }
-}
-
 fn interpreter(name: &str) -> Option<Interpreter> {
     if matches!(name, "node" | "deno" | "bun") {
         return Some(Interpreter::Node);
@@ -454,37 +521,6 @@ fn interpreter(name: &str) -> Option<Interpreter> {
         return Some(Interpreter::Python);
     }
     None
-}
-
-fn interpreter_write(language: Interpreter, code: &str) -> Option<Offense> {
-    match language {
-        Interpreter::Python => PYTHON_WRITE.is_match(code).then_some(Offense::PythonWrite),
-        Interpreter::Node => NODE_WRITE.is_match(code).then_some(Offense::NodeWrite),
-    }
-}
-
-fn heredoc_write(heredoc: &Heredoc, commands: &[Vec<&str>], quoted: &[String]) -> Option<Offense> {
-    let language = heredoc_interpreter(heredoc, commands, quoted)?;
-    interpreter_write(language, &heredoc.body)
-}
-
-fn heredoc_interpreter(
-    heredoc: &Heredoc,
-    commands: &[Vec<&str>],
-    quoted: &[String],
-) -> Option<Interpreter> {
-    let opener = lex(&heredoc.opener);
-    let opener_commands = simple_commands(&opener.outer);
-    let fed = opener_commands
-        .iter()
-        .find_map(|words| fed_interpreter(words));
-    if fed.is_some() {
-        return fed;
-    }
-    let target = written_script(&opener)?;
-    commands
-        .iter()
-        .find_map(|words| script_interpreter(words, quoted, &target))
 }
 
 fn fed_interpreter(words: &[&str]) -> Option<Interpreter> {
@@ -496,19 +532,12 @@ fn fed_interpreter(words: &[&str]) -> Option<Interpreter> {
     feeds.then_some(language)
 }
 
-fn written_script(opener: &Lexed) -> Option<String> {
-    let captures = REDIRECT_TARGET.captures(&opener.outer)?;
-    let Some(target) = captures.get(1) else {
-        unreachable!("the pattern's one group takes part in every match");
-    };
-    Some(expand(target.as_str(), &opener.quoted))
-}
-
-fn script_interpreter(words: &[&str], quoted: &[String], script: &str) -> Option<Interpreter> {
+fn script_run(words: &[&str], quoted: &[String]) -> Option<(Interpreter, String)> {
     let (name, arguments) = program(words)?;
     let language = interpreter(name)?;
     let operand = skip_options(arguments).first()?;
-    (expand(operand, quoted) == script).then_some(language)
+    let script = expand(operand, quoted);
+    Some((language, script))
 }
 
 fn sed_in_place(arguments: &[&str]) -> bool {
@@ -563,37 +592,6 @@ fn awk_in_place(arguments: &[&str]) -> bool {
         .windows(2)
         .any(|pair| matches!(pair, ["-i" | "--include", "inplace"]));
     attached || separate
-}
-
-fn moves_over_original(outer: &str, commands: &[Vec<&str>]) -> bool {
-    let mut targets: Vec<&str> = Vec::new();
-    if outer.contains('>') {
-        for captures in REDIRECT_TARGET.captures_iter(outer) {
-            let Some(target) = captures.get(1) else {
-                unreachable!("the pattern's one group takes part in every match");
-            };
-            if target.as_str() != "/dev/null" {
-                targets.push(target.as_str());
-            }
-        }
-    }
-    if targets.is_empty() {
-        return false;
-    }
-    commands.iter().enumerate().any(|(index, words)| {
-        let Some(("mv", arguments)) = program(words) else {
-            return false;
-        };
-        let operands = skip_options(arguments);
-        let [source, .., destination] = operands else {
-            return false;
-        };
-        if targets.contains(source) {
-            named_elsewhere(commands, index, destination)
-        } else {
-            false
-        }
-    })
 }
 
 fn named_elsewhere(commands: &[Vec<&str>], skipped: usize, path: &str) -> bool {
