@@ -44,7 +44,7 @@ jobs:
         run: |
           version=$(jq --raw-output .version claude-code/*/.claude-plugin/plugin.json)
           unreleased=true
-          if gh release view "v$version" > /dev/null 2>&1; then
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" --silent > /dev/null 2>&1; then
             echo "Nothing to release at $version."
             unreleased=false
           fi
@@ -107,7 +107,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          if gh release view "v$VERSION" > /dev/null 2>&1; then
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" --silent > /dev/null 2>&1; then
             echo "$VERSION was released while this run was building."
             exit 0
           fi
