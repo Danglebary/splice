@@ -1,5 +1,7 @@
 # splice
 
+Applies a script of literal, count-checked edits to text files, all of them or none.
+
 Coding agents edit files through one-off scripts: `sed -i`, `perl -0pi`, a `python3 - <<EOF` that reads, replaces, and writes, `jq > tmp && mv`. They do it to batch several edits into one call and to chain the edit with the test that checks it. The scripts fail in the same handful of ways: a `|` delimiter turned into regex alternation by Rust closures, a `\n` pattern `sed` never matches and never reports, an apostrophe workaround written into the source, a line number one off, a substitution that changed a line it was not meant to, and an interpreter missing from the machine. A review of about 1,100 such edits in real Claude Code sessions found about one in ten errored, did nothing, or changed the wrong thing.
 
 splice is the tool those scripts were trying to be. It reads an edit script on stdin, matches literal text line by line, checks how many times each hunk matched, and writes every file or none. On success it prints one line counting the hunks and the files it wrote. A Claude Code plugin in this repository adds a skill that teaches agents the script, a hook that blocks the one-off editors, and a hook that tells each subagent how to use splice.

@@ -1,7 +1,7 @@
 {
   "name": "splice",
   "version": "0.7.1",
-  "description": "A skill teaching agents to edit files with the splice binary, a hook blocking edits through sed -i, perl -i, awk -i inplace, and Python or Node file writes, and a hook telling each subagent about splice. Needs the splice binary on PATH.",
+  "description": "Applies a script of literal, count-checked edits to text files, all of them or none.",
   "author": {
     "name": "Danglebary"
   },

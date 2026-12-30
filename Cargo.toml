@@ -5,6 +5,7 @@ resolver = "3"
 [workspace.package]
 version = "0.7.1"
 edition = "2024"
+description = "Applies a script of literal, count-checked edits to text files, all of them or none."
 license = "MIT OR Apache-2.0"
 publish = false
 

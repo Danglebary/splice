@@ -2,7 +2,7 @@
 name = "splice-cli"
 version.workspace = true
 edition.workspace = true
-description = "Applies a script of literal, count-checked edits to text files, all of them or none, quiet on success"
+description.workspace = true
 license.workspace = true
 publish.workspace = true
 
