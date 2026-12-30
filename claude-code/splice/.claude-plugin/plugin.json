@@ -1,6 +1,6 @@
 {
   "name": "splice",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Applies a script of literal, count-checked edits to text files, all of them or none.",
   "author": {
     "name": "Danglebary"
