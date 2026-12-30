@@ -6,13 +6,37 @@ fn exited(code: i32) -> ExitStatus {
     ExitStatus::from_raw(code << 8)
 }
 
+mod given_every_way_a_run_ends {
+    use super::*;
+
+    #[test]
+    fn when_its_code_is_taken_then_2_belongs_to_a_blocking_hook_alone() {
+        let codes = [
+            (Exit::Done, 0),
+            (Exit::Refused, 1),
+            (Exit::HookError, 1),
+            (Exit::HookBlock, 2),
+            (Exit::Fault, 3),
+            (Exit::Survived, 4),
+            (Exit::Usage, 64),
+            (Exit::CommandNotExecutable, 126),
+            (Exit::CommandNotFound, 127),
+        ];
+
+        for (exit, code) in codes {
+            assert_eq!(u8::from(exit), code, "{exit:?}");
+        }
+    }
+}
+
 mod given_a_command_that_ended {
     use super::*;
 
     #[test]
     fn when_mapped_then_its_own_exit_code_passes_through() {
         for code in [0, 7, 255] {
-            assert_eq!(i32::from(command_ended(exited(code), false)), code);
+            let ended = command_ended(exited(code), false);
+            assert_eq!(i32::from(u8::from(ended)), code);
         }
     }
 
@@ -20,20 +44,20 @@ mod given_a_command_that_ended {
     fn when_mapped_after_a_signal_then_the_code_is_the_signal_above_the_base() {
         let killed = ExitStatus::from_raw(SIGNAL_KILL);
 
-        assert_eq!(command_ended(killed, false), 137);
+        assert_eq!(u8::from(command_ended(killed, false)), 137);
     }
 
     #[test]
     fn when_mapped_expecting_failure_then_a_failure_of_any_kind_succeeds() {
         let killed = ExitStatus::from_raw(SIGNAL_KILL);
 
-        assert_eq!(command_ended(exited(7), true), SUCCESS);
-        assert_eq!(command_ended(killed, true), SUCCESS);
+        assert_eq!(command_ended(exited(7), true), Exit::Done);
+        assert_eq!(command_ended(killed, true), Exit::Done);
     }
 
     #[test]
     fn when_mapped_expecting_failure_then_a_pass_survived() {
-        assert_eq!(command_ended(exited(0), true), SURVIVED);
+        assert_eq!(command_ended(exited(0), true), Exit::Survived);
     }
 }
 
@@ -45,8 +69,8 @@ mod given_a_command_that_did_not_start {
         let absent = command_not_started(io::ErrorKind::NotFound);
         let forbidden = command_not_started(io::ErrorKind::PermissionDenied);
 
-        assert_eq!(absent, PROGRAM_NOT_FOUND);
-        assert_eq!(forbidden, PROGRAM_NOT_EXECUTABLE);
+        assert_eq!(u8::from(absent), 127);
+        assert_eq!(u8::from(forbidden), 126);
     }
 }
 
@@ -55,7 +79,7 @@ mod given_an_interrupting_signal {
 
     #[test]
     fn when_mapped_then_the_code_is_the_signal_above_the_base() {
-        assert_eq!(interrupted(2), 130);
+        assert_eq!(u8::from(interrupted(2)), 130);
     }
 
     #[test]

@@ -30,7 +30,7 @@ Before staging anything, and again once everything is staged, `Snapshot::write` 
 
 `splice` and `splice-files` know nothing of each other: only paths and text pass between them, through the program using both. The text of either's errors carries no `splice: ` prefix and no trailing newline.
 
-`crates/splice-cli` is the program `splice`, and nothing imports it. Four of its modules do no IO: the argument grammar (`cli`), what Claude Code's hooks send and are answered (`hook`), with the briefing in `briefing.md` beside it, the messages the program prints (`report`), which wrap the text of both libraries' errors, and the exit codes with the mapping from a command's end to one (`exit_code`). `src/main.rs` is the shell: it reads the script, hands the paths and texts between the two libraries, prints, runs the command under `try`, and picks the exit code.
+`crates/splice-cli` is the program `splice`, and nothing imports it. Four of its modules do no IO: the argument grammar (`cli`), what Claude Code's hooks send and are answered (`hook`), with the briefing in `briefing.md` beside it, the messages the program prints (`report`), which wrap the text of both libraries' errors, and every way a run ends with its exit code (`exit`). `src/main.rs` is the shell: it reads the script, hands the paths and texts between the two libraries, prints, runs the command under `try`, and picks the exit code.
 
 A new decision goes in a library with a unit test; `main.rs` holds wiring, which `crates/splice-cli/tests/cli.rs` covers against real files, as `crates/splice-files/tests/files.rs` covers `splice_files`.
 

@@ -1,5 +1,5 @@
 mod cli;
-mod exit_code;
+mod exit;
 mod hook;
 mod report;
 
@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use cli::{Command, Options};
+use exit::Exit;
 use hook::HookInput;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use splice::guard::{self, Verdict};
@@ -24,14 +25,14 @@ const NO_SIGNAL: usize = 0;
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let code = match cli::parse_arguments(&arguments) {
+    let exit = match cli::parse_arguments(&arguments) {
         Ok(Command::Help) => {
             print!("{}", report::HELP);
-            exit_code::SUCCESS
+            Exit::Done
         }
         Ok(Command::Version) => {
             println!("splice {}", env!("CARGO_PKG_VERSION"));
-            exit_code::SUCCESS
+            Exit::Done
         }
         Ok(Command::Guard) => run_guard(),
         Ok(Command::Brief) => run_brief(),
@@ -43,10 +44,10 @@ fn main() -> ExitCode {
         }) => run_try(&options, expect_failure, &program),
         Err(fault) => {
             eprint!("{}", report::usage_fault(&fault));
-            exit_code::USAGE
+            Exit::Usage
         }
     };
-    ExitCode::from(code)
+    ExitCode::from(exit)
 }
 
 struct Edit {
@@ -55,22 +56,22 @@ struct Edit {
     plan: Plan,
 }
 
-fn run_apply(options: &Options) -> u8 {
+fn run_apply(options: &Options) -> Exit {
     let edit = match load_edit(options) {
         Ok(edit) => edit,
-        Err(code) => return code,
+        Err(failed) => return failed,
     };
     if options.diff || options.dry_run {
         print!("{}", edit.plan.diff());
     }
     if options.dry_run {
-        return exit_code::SUCCESS;
+        return Exit::Done;
     }
     match edit.snapshot.write(&edit.plan.texts()) {
         Ok(_) => {
             let landed = landed_of(&edit.script);
             eprint!("{}", report::landed(&landed));
-            exit_code::SUCCESS
+            Exit::Done
         }
         Err(failure) => {
             eprint!("{}", report::write_failure(&failure));
@@ -92,17 +93,17 @@ fn landed_of(script: &Script) -> report::Landed {
     }
 }
 
-fn run_try(options: &Options, expect_failure: bool, program: &[String]) -> u8 {
+fn run_try(options: &Options, expect_failure: bool, program: &[String]) -> Exit {
     let edit = match load_edit(options) {
         Ok(edit) => edit,
-        Err(code) => return code,
+        Err(failed) => return failed,
     };
     let Some((name, arguments)) = program.split_first() else {
         unreachable!("the grammar refuses `try` without a program");
     };
     let interruption = match register_interruption() {
         Ok(interruption) => interruption,
-        Err(code) => return code,
+        Err(failed) => return failed,
     };
     if options.diff {
         print!("{}", edit.plan.diff());
@@ -120,13 +121,13 @@ fn run_try(options: &Options, expect_failure: bool, program: &[String]) -> u8 {
     } else {
         None
     };
-    if let Err(code) = restore(written) {
-        return code;
+    if let Err(failed) = restore(written) {
+        return failed;
     }
     let signal = interruption.load(Ordering::SeqCst);
     if signal != NO_SIGNAL {
         eprint!("{}", report::INTERRUPTED);
-        return exit_code::interrupted(signal);
+        return exit::interrupted(signal);
     }
     let Some(status) = status else {
         unreachable!("the command runs unless an interrupt came before it");
@@ -134,7 +135,7 @@ fn run_try(options: &Options, expect_failure: bool, program: &[String]) -> u8 {
     command_outcome(name, status, expect_failure)
 }
 
-fn abandon(failure: WriteFailure) -> u8 {
+fn abandon(failure: WriteFailure) -> Exit {
     match failure {
         WriteFailure::Stale { .. } | WriteFailure::NotWritten(_) => {
             eprint!("{}", report::write_failure(&failure));
@@ -146,26 +147,26 @@ fn abandon(failure: WriteFailure) -> u8 {
             if let Err(failure) = restored {
                 eprint!("{}", report::restore_failure(&failure));
             }
-            exit_code::IO
+            Exit::Fault
         }
     }
 }
 
-const fn write_failure_code(failure: &WriteFailure) -> u8 {
+const fn write_failure_code(failure: &WriteFailure) -> Exit {
     match failure {
-        WriteFailure::Stale { .. } => exit_code::REFUSED,
-        WriteFailure::NotWritten(_) | WriteFailure::NotVerified { .. } => exit_code::IO,
+        WriteFailure::Stale { .. } => Exit::Refused,
+        WriteFailure::NotWritten(_) | WriteFailure::NotVerified { .. } => Exit::Fault,
     }
 }
 
-fn restore(written: Written) -> Result<(), u8> {
+fn restore(written: Written) -> Result<(), Exit> {
     written.restore().map_err(|failure| {
         eprint!("{}", report::restore_failure(&failure));
-        exit_code::IO
+        Exit::Fault
     })
 }
 
-fn register_interruption() -> Result<Arc<AtomicUsize>, u8> {
+fn register_interruption() -> Result<Arc<AtomicUsize>, Exit> {
     let interruption = Arc::new(AtomicUsize::new(NO_SIGNAL));
     for signal in [SIGINT, SIGTERM, SIGHUP] {
         let Ok(number) = usize::try_from(signal) else {
@@ -176,23 +177,23 @@ fn register_interruption() -> Result<Arc<AtomicUsize>, u8> {
             signal_hook::flag::register_usize(signal, Arc::clone(&interruption), number);
         if let Err(error) = registered {
             eprint!("{}", report::signal_handler_failure(&error));
-            return Err(exit_code::IO);
+            return Err(Exit::Fault);
         }
     }
     Ok(interruption)
 }
 
-fn command_outcome(name: &str, status: io::Result<ExitStatus>, expect_failure: bool) -> u8 {
+fn command_outcome(name: &str, status: io::Result<ExitStatus>, expect_failure: bool) -> Exit {
     match status {
-        Ok(status) => exit_code::command_ended(status, expect_failure),
+        Ok(status) => exit::command_ended(status, expect_failure),
         Err(error) => {
             eprint!("{}", report::program_failure(name, &error));
-            exit_code::command_not_started(error.kind())
+            exit::command_not_started(error.kind())
         }
     }
 }
 
-fn run_guard() -> u8 {
+fn run_guard() -> Exit {
     let input = match read_bounded(io::stdin().lock(), HOOK_INPUT_BYTES_MAX) {
         Ok(Some(input)) => input,
         Ok(None) => {
@@ -200,53 +201,53 @@ fn run_guard() -> u8 {
                 "{}",
                 report::hook_input_unreadable("it is past the size splice reads")
             );
-            return exit_code::HOOK_ERROR;
+            return Exit::HookError;
         }
         Err(error) => {
             eprint!("{}", report::hook_input_unreadable(&error.to_string()));
-            return exit_code::HOOK_ERROR;
+            return Exit::HookError;
         }
     };
     let command = match hook::hook_input(&input) {
         Ok(HookInput::Bash(command)) => command,
-        Ok(HookInput::OtherTool) => return exit_code::SUCCESS,
+        Ok(HookInput::OtherTool) => return Exit::Done,
         Err(fault) => {
             eprint!("{}", report::hook_input_fault(&fault));
-            return exit_code::HOOK_ERROR;
+            return Exit::HookError;
         }
     };
     match guard::verdict(&command) {
-        Verdict::Allow => exit_code::SUCCESS,
+        Verdict::Allow => Exit::Done,
         Verdict::Deny(offense) => {
             eprint!("{}", report::guard_denial(offense));
-            exit_code::HOOK_BLOCK
+            Exit::HookBlock
         }
     }
 }
 
-fn run_brief() -> u8 {
+fn run_brief() -> Exit {
     let output = hook::hook_output(hook::BRIEFING);
     print!("{output}");
-    exit_code::SUCCESS
+    Exit::Done
 }
 
-fn load_edit(options: &Options) -> Result<Edit, u8> {
+fn load_edit(options: &Options) -> Result<Edit, Exit> {
     let script = read_script(options)?;
     let directory = std::env::current_dir().map_err(|error| {
         eprint!("{}", report::working_directory_unreadable(&error));
-        exit_code::IO
+        Exit::Fault
     })?;
     let root = Root::unconfined(directory);
     let snapshot = root.read(script.paths()).map_err(|failure| {
         eprint!("{}", report::read_failure(&failure));
         match failure {
-            ReadFailure::Refused(_) => exit_code::REFUSED,
-            ReadFailure::Unreadable(_) => exit_code::IO,
+            ReadFailure::Refused(_) => Exit::Refused,
+            ReadFailure::Unreadable(_) => Exit::Fault,
         }
     })?;
     let plan = script.plan(&snapshot.texts()).map_err(|error| {
         eprint!("{}", report::plan_error(&error));
-        exit_code::REFUSED
+        Exit::Refused
     })?;
     Ok(Edit {
         script,
@@ -255,7 +256,7 @@ fn load_edit(options: &Options) -> Result<Edit, u8> {
     })
 }
 
-fn read_script(options: &Options) -> Result<Script, u8> {
+fn read_script(options: &Options) -> Result<Script, Exit> {
     let read = match &options.script {
         Some(path) => fs::File::open(path).and_then(|file| read_bounded(file, SCRIPT_BYTES_MAX)),
         None => read_bounded(io::stdin().lock(), SCRIPT_BYTES_MAX),
@@ -267,7 +268,7 @@ fn read_script(options: &Options) -> Result<Script, u8> {
                 "{}",
                 report::script_unreadable(&format!("it is past {SCRIPT_BYTES_MAX} bytes"))
             );
-            return Err(exit_code::USAGE);
+            return Err(Exit::Usage);
         }
         Err(error) => {
             let detail = match &options.script {
@@ -275,16 +276,16 @@ fn read_script(options: &Options) -> Result<Script, u8> {
                 None => error.to_string(),
             };
             eprint!("{}", report::script_unreadable(&detail));
-            return Err(exit_code::IO);
+            return Err(Exit::Fault);
         }
     };
     let Ok(text) = String::from_utf8(bytes) else {
         eprint!("{}", report::script_unreadable("it is not UTF-8 text"));
-        return Err(exit_code::USAGE);
+        return Err(Exit::Usage);
     };
     script::parse(&text).map_err(|error| {
         eprint!("{}", report::script_error(&error));
-        exit_code::USAGE
+        Exit::Usage
     })
 }
 

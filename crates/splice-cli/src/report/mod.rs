@@ -81,8 +81,8 @@ Exit status:
   0  every file written
   1  refused: a hunk did not match as declared, a path is no file splice edits, or a
      file changed while splice ran, and nothing was written
-  2  the script or the arguments are malformed, and nothing was written
   3  reading or writing a file failed; stderr names any file left changed
+  64 the script or the arguments are malformed, and nothing was written
   Under try: the command's own status; with --expect-fail, 0 when the command failed
   and 4 when it passed. Interrupted, 128 plus the signal's number, whatever the
   command did.

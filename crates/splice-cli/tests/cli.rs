@@ -526,9 +526,37 @@ mod given_a_malformed_script {
 
         let output = scratch.run(&[], "=== a.txt\n@@ -1,2 +1,2 @@\n-x\n+y\n");
 
-        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(output.status.code(), Some(64));
         assert!(stderr(&output).contains("script line 2"));
         assert_eq!(scratch.read("a.txt"), "x\n");
+    }
+}
+
+mod given_a_script_that_cannot_be_read_as_one {
+    use super::*;
+
+    const SCRIPT_BYTES_MAX: usize = 16_777_216;
+
+    #[test]
+    fn when_applied_holding_bytes_that_are_not_utf_8_then_it_exits_with_the_usage_code() {
+        let scratch = Scratch::new();
+        fs::write(scratch.root.join("edit.splice"), b"=== a.txt\n@@\n-\xff\n").unwrap();
+
+        let output = scratch.run(&["--script", "edit.splice"], "");
+
+        assert_eq!(output.status.code(), Some(64));
+        assert!(stderr(&output).contains("UTF-8"));
+    }
+
+    #[test]
+    fn when_applied_one_byte_past_the_limit_then_it_exits_with_the_usage_code() {
+        let scratch = Scratch::new();
+        scratch.write("edit.splice", &" ".repeat(SCRIPT_BYTES_MAX + 1));
+
+        let output = scratch.run(&["--script", "edit.splice"], "");
+
+        assert_eq!(output.status.code(), Some(64));
+        assert!(stderr(&output).contains("16777216"));
     }
 }
 
@@ -908,7 +936,7 @@ mod given_the_brief_subcommand {
 
         let output = scratch.run(&["brief", "Explore"], "");
 
-        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(output.status.code(), Some(64));
         assert_eq!(stdout(&output), "");
         assert!(stderr(&output).contains("run `splice brief` without `Explore`"));
     }
