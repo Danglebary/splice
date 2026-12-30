@@ -12,9 +12,9 @@ This file states only what is specific to this repository.
 
 `just profile <bench> <filter>` records the cases the filter matches under samply through [tally](https://github.com/Danglebary/tally), which prints each function's share of the samples as the leaf of the stack and anywhere on it; the bench is built with the `profiling` profile so frames carry names, and linked with a GNU build-id on Linux so samply finds them. `just profile-view <bench>` opens the recording in the browser. Both run in the flake's `profile` shell, which alone holds samply and tally, so the gate builds neither. On Linux samply needs `kernel.perf_event_paranoid` at 1 or lower, and on a host of many CPUs `kernel.perf_event_mlock_kb` at 1028 or more, because it maps a 1,028 KiB ring buffer per CPU and the kernel counts what exceeds that setting against the user's mlock limit; short of the first it refuses to record, and short of the second it fails with `mmap failed`.
 
-The toolchain is pinned once, in `rust-toolchain.toml`, which both the flake and CI's rustup read.
+The toolchain is pinned once, in `rust-toolchain.toml`, which the flake reads, and rustup where CI builds the released programs.
 
-CI also builds the flake's package on Linux. It compiles from the file set `flake.nix` lists, `Cargo.toml`, `Cargo.lock`, and `crates`, so a file the build reads from anywhere else joins that set.
+CI runs `just check` too. The flake's package compiles from the file set `flake.nix` lists, `Cargo.toml`, `Cargo.lock`, and `crates`, so a file the build reads from anywhere else joins that set.
 
 ## Shape
 
@@ -48,4 +48,4 @@ The README's measured outcome comes from the same transcripts: every Bash call w
 
 ## Releases
 
-Raise `version` under `[workspace.package]` in `Cargo.toml` and in `claude-code/splice/.claude-plugin/plugin.json` together and merge to `main`. `.github/workflows/release.yml` publishes a release when the version has no release yet and builds nothing otherwise. Archives are named by target alone, which `install.sh` depends on.
+Raise `version` under `[workspace.package]` in `Cargo.toml` and in `claude-code/splice/.claude-plugin/plugin.json` together and merge to `main`. Once the checks pass on `main`, `.github/workflows/ci.yml` publishes a release when the version has none yet, and builds nothing otherwise. Archives are named by target alone, which `install.sh` depends on.
